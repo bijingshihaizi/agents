@@ -1,4 +1,4 @@
-/**
+﻿/**
  * phone-runtime/bridge.js — Auto.js 6 手机端 HTTP 通信（子任务 02）
  *
  * 角色：手机端轮询器（poller）。
@@ -18,6 +18,10 @@
  * 的清单在实机上逐项验证，验证通过前不得视为已支持。
  */
 "use strict";
+
+// 子任务 03：真实手机操作动作由独立分发器执行（phone-runtime/dispatcher.js）。
+// 本文件主循环仍只负责 HTTP/超时/防重复；动作细节不写进轮询循环。
+var dispatcher = require("./dispatcher.js");
 
 // ---------------------------------------------------------------------------
 // CONFIG — 每次部署前必须修改 BRIDGE_BASE_URL 为电脑端实际局域网地址。
@@ -249,6 +253,28 @@ function executeTask(task) {
       info.probeNote = "device: model/brand/manufacturer/sdkInt; screen: screen.width/height + getScreenResolution()";
       result = info;
       break;
+
+    // 子任务 03：Auto.js 6 手机执行器的 12 个标准动作，统一经 dispatcher 执行。
+    // executeAction 自带参数校验/超时收口；超时时动作返回 action_timeout。
+    case "get_device_info":
+    case "get_screenshot":
+    case "get_ui_tree":
+    case "click":
+    case "click_control":
+    case "long_press":
+    case "swipe":
+    case "input_text":
+    case "back":
+    case "launch_app":
+    case "wait":
+    case "get_app_state": {
+      var deadlineMs = Date.now() + Math.max(0, Number(task.timeoutMs) || 0);
+      var ar = dispatcher.executeAction(task.action, params, { deadlineMs: deadlineMs });
+      success = ar.success;
+      result = ar.data;
+      error = ar.error;
+      break;
+    }
 
     default:
       error = "unknown_action: " + String(task.action);

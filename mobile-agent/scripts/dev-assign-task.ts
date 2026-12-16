@@ -1,4 +1,4 @@
-/**
+﻿/**
  * dev-assign-task.ts — 子任务 02 验收测试工具：向真实手机分配一个测试任务。
  *
  * 启动真实 BridgeServer（配置于 MA_BRIDGE_HOST / MA_BRIDGE_PORT），
@@ -10,6 +10,17 @@
  *   npm run assign:task -- --action=sleep --params={"ms":2000}
  *   npm run assign:task -- --action=device_info
  *   npm run assign:task -- --device=myphone --waitMs=600000
+ *
+ * 子任务 03 手机执行器动作示例（真实手机操作；证据要求见 docs/03-phone-actions-test.md）：
+ *   npm run assign:task -- --action=get_ui_tree
+ *   npm run assign:task -- --action=get_screenshot
+ *   npm run assign:task -- --action=click --params={"x":540,"y":1000}
+ *   npm run assign:task -- --action=swipe --params={"fromX":540,"fromY":1900,"toX":540,"toY":600,"durationMs":800}
+ *   npm run assign:task -- --action=input_text --params={"text":"你好","focus":{"x":540,"y":800}}
+ *   npm run assign:task -- --action=back
+ *   npm run assign:task -- --action=launch_app --params={"package":"com.android.settings"}
+ *   npm run assign:task -- --action=get_app_state
+ *   npm run assign:task -- --action=click_control --params={"text":"设置"}
  *
  * 注意：运行本工具时请停掉 `npm run dev`（同一端口只能有一个服务实例，
  * 且任务状态是进程内内存态，见 docs/PROJECT_STATUS.md 已知限制）。
@@ -24,6 +35,8 @@ const { values } = parseArgs({
     device: { type: "string", default: config.deviceId },
     action: { type: "string", default: "echo" },
     params: { type: "string", default: JSON.stringify({ message: "hello-from-pc" }) },
+    /** 子任务 03 实机测试：从文件读 JSON 参数（Windows shell 引号安全），优先于 --params。 */
+    "params-file": { type: "string" },
     waitMs: { type: "string", default: "300000" },
     intervalMs: { type: "string", default: "1000" },
   },
@@ -34,16 +47,43 @@ const action = values.action!;
 const waitMs = Number(values.waitMs);
 const intervalMs = Number(values.intervalMs);
 
-if (action !== "echo" && action !== "sleep" && action !== "device_info") {
-  console.error(`unknown action "${action}"; use echo | sleep | device_info`);
+// --params-file 优先：文件内容是纯 JSON（UTF-8 无 BOM），绕开 Windows shell 引号坑。
+let params: unknown;
+if (values["params-file"]) {
+  const fs = await import("node:fs");
+  let raw: string;
+  try {
+    raw = fs.readFileSync(values["params-file"]!, "utf8").replace(/^\uFEFF/, "");
+  } catch (e) {
+    console.error(`[assign-task] cannot read --params-file "${values["params-file"]}": ${e instanceof Error ? e.message : e}`);
+    process.exit(3);
+  }
+  try {
+    params = JSON.parse(raw);
+    console.log(`[assign-task] params from file: ${JSON.stringify(params)}`);
+  } catch {
+    console.error(`[assign-task] --params-file content is not valid JSON: ${raw}`);
+    process.exit(3);
+  }
+} else {
+  try {
+    params = JSON.parse(values.params!);
+  } catch {
+    params = values.params;
+  }
+}
+
+// 子任务 02 测试动作 + 子任务 03 手机执行器 12 个标准动作
+const ACTIONS = new Set([
+  "echo", "sleep", "device_info",
+  "get_device_info", "get_screenshot", "get_ui_tree", "click", "click_control",
+  "long_press", "swipe", "input_text", "back", "launch_app", "wait", "get_app_state",
+]);
+if (!ACTIONS.has(action)) {
+  console.error(`unknown action "${action}"; available: ` + [...ACTIONS].join(" | "));
   process.exit(2);
 }
-let params: unknown;
-try {
-  params = JSON.parse(values.params!);
-} catch {
-  params = values.params;
-}
+
 
 const logger = createLogger("assign-task", { level: "error" });
 const server = new BridgeServer({
