@@ -9,6 +9,7 @@
  *   npm run test:mcp                       # 逐个调用全部 10 个工具（含副作用动作）
  *   npm run test:mcp -- --readonly          # 只调用只读工具（get_screen/ui_tree/app_state/wait）
  *   npm run test:mcp -- --timeout=90000 --uitree=150   # 拉长 bridge 任务超时（慢动作如 get_ui_tree）与 ui_tree 节点上限
+ *   npm run test:mcp -- --offline=180000                # 设备离线判定窗口（长动作期间手机不发心跳，需 >= 最慢动作）
  *   npm run test:mcp -- --waitMs=120000
  *   npm run test:mcp -- --only=phone_click,phone_wait
  *
@@ -20,6 +21,7 @@ import { parseArgs } from "node:util";
 import { config } from "../src/config/index.js";
 import { BridgeServer } from "../src/bridge/server.js";
 import { createLogger } from "../src/logger/index.js";
+import { config as appConfig } from "../src/config/index.js";
 import { BridgeTaskExecutor } from "../src/mcp/executor.js";
 import { createPhoneMcpServer } from "../src/mcp/server.js";
 import { TOOL_NAMES } from "../src/mcp/tools.js";
@@ -42,6 +44,10 @@ const { values } = parseArgs({
     timeout: { type: "string", default: "60000" },
     /** Node cap for phone_get_ui_tree in this run. Default 200. */
     uitree: { type: "string", default: "200" },
+    /** ms without a heartbeat before the PC counts the device offline. Long single-threaded
+     *  phone actions (get_ui_tree on a dense page, wait) suppress heartbeats, so keep this
+     *  >= the longest expected action. Default 180000 (3 min). */
+    offline: { type: "string", default: "180000" },
     readonly: { type: "boolean", default: false },
     only: { type: "string" },
   },
@@ -52,6 +58,7 @@ const waitMs = Number(values.waitMs);
 const intervalMs = Number(values.intervalMs);
 const taskTimeoutMs = Number(values.timeout);
 const uiTreeMaxNodes = Number(values.uitree);
+const deviceOfflineMs = Number(values.offline);
 
 // 选择要调用的工具：--only > 默认全部；--readonly 收窄到只读 4 个。
 let tools = TOOL_NAMES.slice();
@@ -76,13 +83,20 @@ function argsFor(tool: string): Record<string, unknown> {
 }
 
 async function main(): Promise<void> {
-  const logger = createLogger("dev-mcp", { level: "error" });
+  const logger = createLogger("dev-mcp", {
+    level: (process.env.MA_LOG_LEVEL as "debug" | "info" | "warn" | "error" | undefined) ?? "info",
+    logDir: appConfig.logDir,
+    fileName: "dev-mcp",
+    secrets: appConfig.accessToken ? [appConfig.accessToken] : [],
+    console: { info: () => {}, error: () => {} }, // keep the per-tool summary on stdout clean
+  });
+  console.log(`[dev-mcp] tool-call audit log -> ${appConfig.logDir}/dev-mcp.log`);
   const bridge = new BridgeServer({
     host: config.bridgeHost,
     port: config.bridgePort,
     token: config.accessToken,
     taskTimeoutMs: taskTimeoutMs,
-    deviceOfflineMs: config.deviceOfflineMs,
+    deviceOfflineMs: deviceOfflineMs,
     logger,
   });
   const port = await bridge.start();
@@ -94,7 +108,7 @@ async function main(): Promise<void> {
   });
 
   console.log(`[dev-mcp] bridge listening on ${config.bridgeHost}:${port}`);
-  console.log(`[dev-mcp] bridge taskTimeoutMs=${taskTimeoutMs} (executor budget=${taskTimeoutMs + 5000}); get_ui_tree maxNodes=${uiTreeMaxNodes}`);
+  console.log(`[dev-mcp] bridge taskTimeoutMs=${taskTimeoutMs} (executor budget=${taskTimeoutMs + 5000}); get_ui_tree maxNodes=${uiTreeMaxNodes}; deviceOfflineMs=${deviceOfflineMs}`);
   console.log(`[dev-mcp] tools to call: ${tools.join(", ")}`);
   console.log(`[dev-mcp] waiting for phone "${deviceId}" to register (max ${Math.round(waitMs / 1000)}s)...`);
   console.log(`[dev-mcp] on the phone: run phone-runtime/bridge.js -> BRIDGE_BASE_URL=http://<PC-LAN-IP>:${port}`);

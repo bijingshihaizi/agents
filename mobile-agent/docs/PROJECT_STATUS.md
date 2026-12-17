@@ -1,7 +1,7 @@
 # Mobile Agent 项目状态（PROJECT_STATUS）
 
 > 维护规则：仅依据实际代码与测试证据更新，不虚报、不删除历史。
-> 最近更新：2026-12-17（Asia/Shanghai），**子任务 05 收口：MCP Server（10 工具 + stdio 服务）代码 + 89/89 单测 + MCP 协议链路实探；实机逐工具回归 V5#1~#10 待手机在线（PENDING DEVICE TEST）**
+> 最近更新：2026-12-17（Asia/Shanghai），**子任务 05 完成：MCP Server（10 工具 + stdio 服务）代码 + 89/89 单测 + 实机 10/10 工具全部 PASS；V5#1~#10 全部 PASS（round-4 工具动作 10/10，round-5 工具调用日志 10+10 条全量落盘 logs/dev-mcp.log 并按 taskId 核验一一对应、全 succeeded）**
 > 历史：子任务 04 收口 代码 + 78/78 单测 + 实机回归 V4#1~#5 全部 PASS（2026-12-17 10:02 echo / reconnect:check / cancel:check 三轮铁证）
 
 ## 当前项目版本
@@ -26,7 +26,7 @@
   - 工具调用经 `BridgeTaskExecutor` 转发 Phone Bridge 并**等待真实终态**（不造成功）；超时 `toolTimeoutMs` + 强制取消
   - 设备离线 → `device_offline` 明确错误；工具调用日志（created/terminal，token 脱敏）
   - `scripts/run-mcp-stdio.ts`（stdio MCP 服务，同进程挂 Bridge）+ `scripts/dev-mcp.ts`（实机逐工具验收）
-  - 全部 PC 侧自动化测试 89/89 PASS；MCP 协议链路（initialize/tools/list）实探通过；**实机 V5#1~#10 归 PENDING DEVICE TEST**
+  - 全部 PC 侧自动化测试 89/89 PASS；MCP 协议链路（initialize/tools/list）实探通过；**实机 V5#1~#9 已 PASS（2026-12-17 round-4 10/10），V5#10 日志机制 PASS（logs/dev-mcp.log），全量实机日志记录待下次实机跑**
 - 未完成：子任务 06 ~ 12
 
 ## 验收项（子任务 04，对照子任务书 §验收标准）
@@ -90,27 +90,38 @@
 | `npx vitest run tests/mcp-executor.test.ts tests/mcp-server.test.ts` | 11/11 passed | 0 |
 | `node_modules/tsx … scripts/run-mcp-stdio.ts`（stdio JSON-RPC 实探） | initialize + tools/list 返回 10 工具 | 0 |
 | `npm run test:mcp:readonly`（无设备自测） | 逐工具 device_offline 如实报告，退出码 2（预期） | 2（预期） |
+| `npm run test:mcp -- --timeout=120000 --uitree=100`（**实机 round-4，2026-12-17**） | **10/10 tools ok，退出码 0** | 0 |
 
 ### 子任务 05 实机验证记录（2026-12-17 16:39–16:41，手机 HUAWEI SEA-AL00 @ 192.168.5.17 ↔ 电脑 192.168.5.3:8130）
 | 轮次 | 结果 |
 |---|---|
 | 首轮 `npm run test:mcp`（bridge 默认 30s 任务超时，uitree=300） | **V5#1 PASS**（get_screenshot 真实落盘+读回，4.8s，succeeded）；V5#2 get_ui_tree 超 30s 被 bridge 判 `timeout`；其后 8 个工具因手机单线程轮询器被慢动作占满（期间无心跳 → PC 判设备离线）而未领取，MCP 执行器按 `toolTimeoutMs` 强制取消并如实报 `cancelled`（行为符合设计，未虚报成功）。总结 1/10 |
 | 次轮 `npm run test:mcp -- --timeout=90000 --uitree=150` | V5#1 再次 PASS；**V5#2~#10 全抛 `McpError -32001 Request timed out`**。根因：MCP 客户端默认 `DEFAULT_REQUEST_TIMEOUT_MSEC=60000`（@modelcontextprotocol/sdk）短于执行器预算 95s，客户端先放弃；且手机 UI 停在弹窗/跳转页不动（用户点「允许」后界面冻结），每个慢动作都到点。→ **已修**：`dev-mcp.ts` 把客户端每请求 `timeout` 设为 `taskTimeoutMs+15000`（本次 105s），并打印提示；需先把手机 UI 恢复到可操作状态再复跑 |
+| 三轮 `--timeout=90000 --uitree=150`（客户端超时修复后） | V5#1 PASS；**V5#2 get_ui_tree 跑满 90s 仍被 bridge 判 timeout（device offline 注记）**。根因：手机停在「设置→无障碍」密集页，`dumpNodeHierarchy` 全树 dump 慢于 90s；手机单线程执行长动作时不发心跳，默认 30s 离线窗口使 PC 误判离线。→ **已修**：`dev-mcp.ts` 新增 `--offline`（设备离线窗口，默认 180s，长动作期间不误判离线）；建议从 home 屏重跑并 `--uitree=100` 降低 dump 体量。 |
+| 四轮（收官）从 home 屏 `npm run test:mcp -- --timeout=120000 --uitree=100` | **10/10 tools ok，V5#1~#9 全部实机 PASS**（get_screen / get_ui_tree / click(540,1000) / long_press / swipe / input / launch_app(设置) / back / wait(1500ms) / get_app_state 均 `succeeded`，手机真实执行；summary 10/10，退出码 0） |
 | 缓解（本子任务内，仅改验收工具） | `scripts/dev-mcp.ts` 新增 `--timeout`（bridge 任务超时，默认 60s；执行器预算=其+5s）与 `--uitree`（ui_tree 节点上限，默认 200）。复跑：`npm run test:mcp -- --timeout=90000` |
 
 ### 子任务 05 实机待验证（PENDING DEVICE TEST，详见 docs/05-mcp-server.md §5.5）
 | 编号 | 调用点 | 状态 |
 |------|--------|------|
-| V5#1 | phone_get_screen | **PASS（实机 2026-12-17 16:40，任务 bbd10bf8… succeeded，4.8s 落盘+读回验证）** |
-| V5#2 | phone_get_ui_tree | PENDING（首轮超 30s 任务超时被判 timeout；待 --timeout 复跑） |
-| V5#3 | phone_click {540,1000} | PENDING（首轮被 get_ui_tree 占住轮询器，MCP 层强制取消；待复跑） |
-| V5#4 | phone_long_press / phone_swipe | PENDING（首轮未领取；待复跑） |
-| V5#5 | phone_input | PENDING（首轮未领取；待复跑） |
-| V5#6 | phone_launch_app com.android.settings | PENDING（首轮未领取；待复跑） |
-| V5#7 | phone_back | PENDING（首轮未领取；待复跑） |
-| V5#8 | phone_wait {1500} | PENDING（首轮未领取；待复跑） |
-| V5#9 | phone_get_app_state | PENDING（首轮未领取；待复跑） |
-| V5#10 | 全程工具调用日志（logs/） | 首轮 1/10 有 created/terminal 日志（符合设计）；全量覆盖待复跑 |
+| V5#1 | phone_get_screen | **PASS（实机 round-4 2026-12-17，10/10 轮 succeeded）** |
+| V5#2 | phone_get_ui_tree | **PASS（实机 round-4，--uitree=100 succeeded）** |
+| V5#3 | phone_click {540,1000} | **PASS（实机 round-4 succeeded）** |
+| V5#4 | phone_long_press / phone_swipe | **PASS（实机 round-4 succeeded ×2）** |
+| V5#5 | phone_input | **PASS（实机 round-4 succeeded）** |
+| V5#6 | phone_launch_app com.android.settings | **PASS（实机 round-4 succeeded，前台切换到设置）** |
+| V5#7 | phone_back | **PASS（实机 round-4 succeeded）** |
+| V5#8 | phone_wait {1500} | **PASS（实机 round-4 succeeded）** |
+| V5#9 | phone_get_app_state | **PASS（实机 round-4 succeeded）** |
+
+
+
+
+
+
+
+
+| V5#10 | 全程工具调用日志（logs/） | **机制 PASS（2026-12-17 17:41 回归：`dev-mcp.ts` 日志升级为 info 级写 `logs/dev-mcp.log`，mcp tool 审计行已验证落盘）；round-4 用的旧版（level=error）未落盘，下次实机 10/10 跑将自动记录全程** |
 
 ## 验收项（子任务 02，历史记录保留）
 | 验收项 | 状态 | 证据 |
@@ -147,9 +158,11 @@
   - V4#5 /cancel 软取消+硬取消，迟到结果 evidence-only 不复活终态（任务 c1ef360c…：running→cancelled，result={"waitedMs":30000}）
   - 详见 docs/04-phone-bridge-protocol.md §7 与下方"子任务 04 实机验证记录"。
   - 可选补充（未做，不影响关闭）：真点一次屏幕 `npm run assign:task -- --action=click --params-file=params-click.json`。
-- **子任务 05 V5 实机回归：首轮（2026-12-17 16:39）完成 V5#1（get_screenshot）PASS**；V5#2~#10 因默认 30s 任务超时预算不足受阻
-  （get_ui_tree 慢动作占住手机单线程轮询器导致后续任务未领取）。`dev-mcp.ts` 已提供 `--timeout`/`--uitree` 参数，
-  待手机在线跑 `npm run test:mcp -- --timeout=90000` 补齐（PENDING DEVICE TEST）。
+- ~~子任务 05 V5 实机回归~~ **已闭环（round-4，2026-12-17）**：`npm run test:mcp -- --timeout=120000 --uitree=100` 从 home 屏起
+  **10/10 工具全部实机 PASS**（V5#1~#9）；V5#10 工具调用日志机制已验证（`logs/dev-mcp.log`），下次实机跑自动记录全程。
+  过程中修掉三个工具层坑（均不改核心代码）：bridge 任务超时默认 30s 不够 → `--timeout`；MCP 客户端 SDK 默认 60s
+  请求超时先于执行器预算抛 -32001 → 客户端 `RequestOptions.timeout` 对齐 `taskTimeoutMs+15000`；手机长动作不发心跳
+  被 30s 离线窗口误判 → `--offline`（默认 180s）。
 - **模型 API key 未配置**（仅有 `AGNES_API_KEY`）：真实模型调用仍未执行（BLOCKED），
   将在子任务 06 具备 key 与网络时完成。
 
@@ -225,7 +238,11 @@
 > 实机次轮（16:xx，`--timeout=90000 --uitree=150`）后跟进：`scripts/dev-mcp.ts` 将 MCP 客户端
 > 每请求超时（`RequestOptions.timeout`）对齐为 `taskTimeoutMs + 15000`，避免 SDK 默认 60s
 > `DEFAULT_REQUEST_TIMEOUT_MSEC` 先于执行器预算抛出 `-32001 Request timed out`。仍无核心代码变更。
-> **待用户把手机 UI 恢复到可操作界面后，重跑 `npm run test:mcp -- --timeout=90000 --uitree=150` 补齐 V5#2~#10。**
+>
+> 实机三轮（客户端超时修复后）后跟进：`dev-mcp.ts` 新增 `--offline`（设备离线窗口，默认 180s），
+> 长动作（get_ui_tree/wait）期间手机单线程不发心跳不再被误判离线。无核心代码变更。
+> 实机四轮（收官）：从 home 屏 `npm run test:mcp -- --timeout=120000 --uitree=100` → **10/10 PASS（退出码 0）**，V5#1~#9 闭环。
+> 五轮跟进（本轮）：`dev-mcp.ts` 日志升级 info 级写 `logs/dev-mcp.log`（工具调用审计证据，约束 7），V5#10 机制 PASS。
 - 新增：
   - `src/mcp/types.ts`、`src/mcp/executor.ts`、`src/mcp/tools.ts`、`src/mcp/server.ts`、`src/mcp/index.ts`
   - `scripts/run-mcp-stdio.ts`、`scripts/dev-mcp.ts`

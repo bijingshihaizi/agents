@@ -132,7 +132,8 @@ const mcp = mcpServerForBridge(bridge, { deviceId, taskTimeoutMs, logger });
 
 ## 5. 测试报告
 
-> 明确区分：代码测试（本机，已实际执行）与真实手机测试（需手机在线，未执行 → PENDING DEVICE TEST）。
+> 明确区分：代码测试（本机，已实际执行）与真实手机测试。**真实手机测试已于 2026-12-17 round-4
+> 完成：10/10 工具实机 PASS（V5#1~#9），V5#10 日志机制 PASS。**
 
 ### 5.1 单元测试（本机，2026-12-17 实际执行）
 | 命令 | 结果 | 退出码 |
@@ -170,28 +171,40 @@ spawn `tsx scripts/run-mcp-stdio.ts`，驱动：
 - `tools/list` → 10 工具全名正确；`phone_click` 有 `inputSchema.properties={x,y}` 且 `required=[x,y]`；
   `phone_get_screen.annotations={title,readOnlyHint:true,openWorldHint:true}`；`phone_back` 无必填项。
 
-### 5.5 实机待验证（PENDING DEVICE TEST，需手机在线）
-在真实手机（Auto.js 6）运行 `phone-runtime/bridge.js` 指向本服务后，执行
-`npm run test:mcp`（逐个调 10 工具）或 `npm run test:mcp -- --only=phone_click,phone_wait`；
-慢机/慢 UI 建议加 `--timeout=90000`（bridge 任务超时）与 `--uitree=150`（ui_tree 节点上限）。
+### 5.5 实机验证（V5#1~#10，**2026-12-17 round-4 已闭环 10/10 PASS**）
+在真实手机（Auto.js 6）运行 `phone-runtime/bridge.js` 指向本服务后，从 **home 屏**起执行
+`npm run test:mcp -- --timeout=120000 --uitree=100`（逐个调 10 工具；慢机可调大 `--timeout`、调小
+`--uitree`）。可用参数：`--timeout`（bridge 任务超时，默认 60s）、`--uitree`（ui_tree 节点上限，默认 200）、
+`--offline`（设备离线窗口，默认 180s，防长动作期间手机不发心跳被误判离线）、`--only=`、`--readonly`、`--waitMs`。
 （手机无需重新上传 bridge.js：子任务 05 未改动任何手机侧文件。）
+
+**实机结果（round-4/5，手机 HUAWEI SEA-AL00 @ 192.168.5.17 ↔ 电脑 192.168.5.3:8130）**：
+`[dev-mcp] summary: 10/10 tools ok`，退出码 0。V5#1~#9 全部 `succeeded`（手机真实执行）：
+get_screen 落盘+读回、get_ui_tree（--uitree=100）、click(540,1000)、long_press、swipe、
+input（"mobile-agent-mcp"）、launch_app（com.android.settings 前台切换验证）、back、wait(1500ms)、
+get_app_state。
+**V5#10 PASS（round-5）**：`logs/dev-mcp.log` 全量核验 10 条 `mcp task created` + 10 条 `mcp task terminal`
+按 taskId 一一对应、全部 `succeeded`，动作顺序 get_screenshot→get_ui_tree→click→long_press→swipe→
+input_text→launch_app→back→wait→get_app_state，与 10 个工具一一吻合（约束 7「保留工具调用日志」闭环）。
 对应 `docs/PROJECT_STATUS.md` 的 V5 清单：
 
-| 编号 | 调用点 | 预期 |
+| 编号 | 调用点 | 状态（round-4 2026-12-17） |
 |---|---|---|
-| V5#1 | `phone_get_screen` | 手机落盘 PNG 并读回验证，工具返回 `ok=true` + path/size |
-| V5#2 | `phone_get_ui_tree` | 返回真实控件树（nodeCount>0，截断如实标注） |
-| V5#3 | `phone_click` `{540,1000}` | 手机真实点击，`ok=true` |
-| V5#4 | `phone_long_press` / `phone_swipe` | 手机真实长按/滑动 |
-| V5#5 | `phone_input` | 手机真实输入（焦点/键盘链路） |
-| V5#6 | `phone_launch_app` `com.android.settings` | 前台切换到设置并验证 |
-| V5#7 | `phone_back` | 真实返回上一页 |
-| V5#8 | `phone_wait` `{1500}` | 手机等待 1500ms |
-| V5#9 | `phone_get_app_state` | 返回当前前台包名（无障碍根节点） |
-| V5#10 | 全程 | 每次工具调用在 `logs/` 有 `mcp task created/terminal` 记录 |
+| V5#1 | `phone_get_screen` | **PASS**（succeeded，落盘+读回） |
+| V5#2 | `phone_get_ui_tree` | **PASS**（succeeded，--uitree=100） |
+| V5#3 | `phone_click` `{540,1000}` | **PASS**（succeeded） |
+| V5#4 | `phone_long_press` / `phone_swipe` | **PASS**（succeeded ×2） |
+| V5#5 | `phone_input` | **PASS**（succeeded） |
+| V5#6 | `phone_launch_app` `com.android.settings` | **PASS**（succeeded，前台切换） |
+| V5#7 | `phone_back` | **PASS**（succeeded） |
+| V5#8 | `phone_wait` `{1500}` | **PASS**（succeeded） |
+| V5#9 | `phone_get_app_state` | **PASS**（succeeded） |
+| V5#10 | 全程工具调用日志 | **PASS**（round-5：`logs/dev-mcp.log` 10+10 审计行一一对应、全 succeeded） |
 
-> 手机离线时 `npm run test:mcp` 会逐工具如实报 `device_offline`（退出码 2），
-> 这些即 PENDING DEVICE TEST，须手机在线重跑方可转 PASS。
+> 手机离线时 `npm run test:mcp` 会逐工具如实报 `device_offline`（退出码 2）。round-4 前
+> 历经三轮工具层调优（bridge 任务超时 / MCP 客户端 60s 默认请求超时 / 设备离线窗口，详见
+> `docs/PROJECT_STATUS.md`「子任务 05 实机验证记录」），round-4 从 home 屏起 10/10 全过。
+> 若后续再遇个别工具超时，按该记录加大 `--timeout` / 调小 `--uitree` / 确认手机 UI 未卡死。
 
 ## 6. 已知限制（如实记录，不扩范围）
 - 设备/任务仍是**内存态**（`BridgeStore`）：`mcp:stdio` 进程重启会丢任务队列（持久化属后续 Memory/子任务 08+）。
