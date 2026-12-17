@@ -1,9 +1,9 @@
-﻿/**
+/**
  * dev-assign-task.ts — 子任务 02 验收测试工具：向真实手机分配一个测试任务。
  *
  * 启动真实 BridgeServer（配置于 MA_BRIDGE_HOST / MA_BRIDGE_PORT），
  * 等待手机（bridge.js）注册后，创建指定动作的任务，轮询并打印终态。
- * 退出码：0 = completed，1 = failed/timed_out/异常，2 = 设备未注册。
+ * 退出码：0 = succeeded，1 = failed/timeout/cancelled/异常，2 = 设备未注册。
  *
  * 用法：
  *   npm run assign:task                          # echo 任务，默认设备 sea-al00
@@ -123,11 +123,11 @@ try {
     process.exit(2);
   }
 
-  // Wait for the task to reach a terminal status (completed / failed / timed_out).
+  // Wait for the task to reach a terminal status (succeeded / failed / timeout / cancelled).
   const doneAt = Date.now() + waitMs + config.taskTimeoutMs;
   while (!stopping && Date.now() < doneAt) {
     const rec = server.store.getTask(task.taskId)!;
-    if (rec.status === "pending" || rec.status === "in_progress") {
+    if (rec.status === "pending" || rec.status === "assigned" || rec.status === "running") {
       process.stdout.write(`[assign-task] task ${rec.status}...\n`);
       await sleep(intervalMs);
     } else {
@@ -144,7 +144,7 @@ try {
   const final = server.store.getTask(task.taskId)!;
   console.log(`[assign-task] FINAL status=${final.status}`);
   console.log(JSON.stringify({ taskId: final.taskId, status: final.status, result: final.result, error: final.error }, null, 2));
-  process.exitCode = final.status === "completed" ? 0 : 1;
+  process.exitCode = final.status === "succeeded" ? 0 : 1;
   await server.close();
 } catch (err) {
   console.error("[assign-task] fatal:", err);

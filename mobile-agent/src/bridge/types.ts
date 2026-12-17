@@ -1,11 +1,21 @@
 /**
- * Phone Bridge protocol types (subtask 02).
+ * Phone Bridge protocol types (subtask 04, evolution of 02).
  *
  * The phone side (Auto.js 6, see phone-runtime/bridge.js) speaks the same
  * JSON contract. This file intentionally has no dependency on Auto.js or Pi
  * Core so the communication protocol stays independent of both modules
  * (总体任务书 §4 通信架构).
+ *
+ * Subtask 04 changes:
+ *  - TaskStatus now matches the 7 states from the subtask book:
+ *    pending | assigned | running | succeeded | failed | timeout | cancelled
+ *  - TaskRecord gains assignment/start/cancel bookkeeping fields plus an
+ *    `uncertain` flag that the bridge sets when a device drops off the
+ *    network mid-execution (the PC cannot know whether the task actually
+ *    finished on the phone — it stays in the in-flight state until a result
+ *    arrives or the task times out).
  */
+import type { TaskStatus } from "./state-machine.js";
 
 /** A single phone-operation task handed from the PC to the phone. */
 export interface BridgeTask {
@@ -13,7 +23,7 @@ export interface BridgeTask {
   taskId: string;
   /** Owning device; only this device may claim/complete the task. */
   deviceId: string;
-  /** Action to run on the phone, e.g. "echo", "sleep", "device_info". */
+  /** Action to run on the phone, e.g. "echo", "click", "get_ui_tree". */
   action: string;
   /** Free-form JSON params for the action. */
   params: unknown;
@@ -23,19 +33,50 @@ export interface BridgeTask {
   timeoutMs: number;
 }
 
-export type TaskStatus = "pending" | "in_progress" | "completed" | "failed" | "timed_out";
+export type { TaskStatus, ALL_TASK_STATUSES, TERMINAL_STATUSES, VALID_TRANSITIONS } from "./state-machine.js";
+export type { InvalidTransitionError } from "./state-machine.js";
 
-/** Internal task record kept by the PC service (superset of BridgeTask). */
+/**
+ * Internal task record kept by the PC service (superset of BridgeTask).
+ *
+ * The `attempts` counter increases every time the same task is re-delivered
+ * (i.e. the phone re-polls and receives the same assigned/running task again
+ * after a reconnect). The phone can use this to decide whether to skip
+ * re-executing a side-effectful action (see phone-runtime/bridge.js).
+ */
 export interface TaskRecord extends BridgeTask {
   status: TaskStatus;
-  /** ISO-8601 timestamp the owning device claimed the task (via /api/tasks/next). */
-  claimedAt: string | null;
+  /** ISO-8601 timestamp the owning device claimed the task (assigned transition). */
+  assignedAt: string | null;
+  /** ISO-8601 timestamp the phone acknowledged it started executing (running transition). */
+  startedAt: string | null;
   /** ISO-8601 timestamp the result was accepted (null while not final). */
   completedAt: string | null;
   /** Outcome payload reported by the phone, if any. */
   result: unknown;
   /** Error message reported by the phone, if any. */
   error: string | null;
+  /**
+   * Set to true by the lazy offline sweep when the owning device stopped
+   * sending heartbeats while the task was still in flight. The PC does NOT
+   * unilaterally move the task to a terminal state on disconnect — it keeps
+   * the in-flight status plus the uncertain flag so a late result (after the
+   * phone reconnects) can still finalize it.
+   */
+  uncertain: boolean;
+  /** When cancelTask() was called on an in-flight task; the phone is told on
+   *  its next poll and will stop the action. For pending/assigned tasks
+   *  cancellation is immediate (status -> cancelled). */
+  cancelRequested: boolean;
+  /** ISO-8601 timestamp cancelTask() was invoked; null when not cancelled. */
+  cancelledAt: string | null;
+  /**
+   * Number of times the phone has (re-)polled and received this task while
+   * it was in a non-terminal state. Bumps on every claimTask() return of
+   * the same taskId. 1 = first delivery; 2 = first re-delivery after
+   * reconnect; etc.
+   */
+  attempts: number;
 }
 
 /** Task outcome reported back by the phone (POST /api/tasks/:taskId/result). */
@@ -52,6 +93,19 @@ export interface TaskResultPayload {
   finishedAt: string | number;
 }
 
+/** POST /api/tasks/:id/started body. */
+export interface TaskStartPayload {
+  taskId: string;
+  /** Optional phone-side startedAt for cross-check. */
+  startedAt?: string | number;
+}
+
+/** POST /api/tasks/:id/cancel body (from PC-side operator or Agent core). */
+export interface TaskCancelPayload {
+  /** Optional reason logged but not returned to the phone. */
+  reason?: string;
+}
+
 export interface RegisterPayload {
   deviceId: string;
 }
@@ -66,5 +120,25 @@ export interface BridgeHealth {
   service: string;
   uptimeSec: number;
   deviceCount: number;
+  /** Count of pending tasks (not yet assigned). */
+  pendingTaskCount: number;
+  /** Per-status counts for all tasks. */
+  taskCounts: Readonly<Record<TaskStatus, number>>;
+  /** Devices currently online (last heartbeat within deviceOfflineMs). */
+  onlineDeviceIds: string[];
+}
+
+/**
+ * Response for GET /api/devices/:id/status.
+ * Lets the phone (or an operator) check whether the PC still considers the
+ * device registered / online and how many tasks are queued.
+ */
+export interface DeviceStatusResponse {
+  ok: boolean;
+  deviceId: string;
+  registered: boolean;
+  online: boolean;
+  lastHeartbeat: string | null;
+  /** Tasks queued for this device in any in-flight or pending state. */
   pendingTaskCount: number;
 }

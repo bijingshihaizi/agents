@@ -1,21 +1,45 @@
+/**
+ * Mobile Agent entry point — subtask 05 phase.
+ *
+ * Wires configuration + logging (subtask 01) and exposes the Phone Bridge
+ * HTTP service (subtasks 02/04) plus the Phone MCP server (subtask 05): the
+ * ten phone_* tools that forward to the bridge and await real device results.
+ *
+ * The Agent core (Pi Core) is integrated in subtask 06; Memory/Skills/Security
+ * remain placeholders for subtasks 08/09/11.
+ */
 import { config } from "./config/index.js";
 import { createLogger, type Logger } from "./logger/index.js";
 import { BridgeServer } from "./bridge/server.js";
-
-/**
- * Mobile Agent entry point — subtask 02 phase.
- *
- * Wires configuration + logging (subtask 01) and starts the Phone Bridge
- * HTTP service (subtask 02). The Agent, Phone, MCP, Memory, Skills and
- * Security modules are still placeholders; the Agent core (Pi Core) is
- * integrated in subtask 06.
- */
 export { config } from "./config/index.js";
 export type { MobileAgentConfig } from "./config/index.js";
 export * from "./logger/index.js";
-export { BridgeServer } from "./bridge/server.js";
-export { BridgeStore } from "./bridge/store.js";
-export type { BridgeTask, TaskRecord, TaskResultPayload, DeviceRecord } from "./bridge/index.js";
+export { BridgeServer, BridgeStore } from "./bridge/index.js";
+export {
+  assertTransition,
+  canTransition,
+  isTerminal,
+  isNonTerminal,
+  isTaskStatus,
+  InvalidTransitionError,
+  VALID_TRANSITIONS,
+  ALL_TASK_STATUSES,
+  TERMINAL_STATUSES,
+} from "./bridge/state-machine.js";
+export type {
+  BridgeTask,
+  TaskRecord,
+  TaskResultPayload,
+  TaskStartPayload,
+  TaskCancelPayload,
+  TaskStatus,
+  BridgeHealth,
+  DeviceStatusResponse,
+} from "./bridge/types.js";
+export type { DeviceRecord, MarkStartedResult, CancelResult, ResultOutcome } from "./bridge/store.js";
+
+// Subtask 05: Phone MCP server (tools + executor + stdio runner).
+export * from "./mcp/index.js";
 
 export function createAppLogger(): Logger {
   return createLogger("mobile-agent", {
@@ -31,9 +55,9 @@ export interface BridgeApp {
 }
 
 /**
- * Start the Phone Bridge HTTP service bound to the configured
- * host/port. Resolves once the socket is listening so tests and callers
- * know the service is actually up.
+ * Start the Phone Bridge HTTP service bound to the configured host/port.
+ * Resolves once the socket is listening so tests and callers know the service
+ * is actually up.
  */
 export async function startBridgeApp(): Promise<BridgeApp> {
   const logger = createAppLogger();
@@ -71,7 +95,6 @@ export async function startBridgeApp(): Promise<BridgeApp> {
 
 export async function main(): Promise<void> {
   const app = await startBridgeApp();
-  // Keep the process alive; graceful shutdown is wired in startBridgeApp.
   void app;
 }
 

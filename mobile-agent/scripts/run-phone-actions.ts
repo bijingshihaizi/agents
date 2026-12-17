@@ -1,4 +1,4 @@
-﻿/**
+/**
  * run-phone-actions.ts — 子任务 03 实机验收驱动（一次性跑完 12 个手机动作）。
  *
  * 与 dev-assign-task.ts 的区别：
@@ -7,7 +7,7 @@
  *   - 每条动作的 result 自动写入 data/phone-actions-evidence/<序号>-<action>.json；
  *   - 最后打印 PASS/FAIL 汇总，供回填 docs/03-phone-actions-test.md 的 VERIFY 表。
  *
- * 退出码：0 = 全部 completed，1 = 任一 failed/timed_out/异常。
+ * 退出码：0 = 全部 succeeded，1 = 任一 failed/timeout/cancelled/异常。
  *
  * 用法：
  *   npm run test:phone-actions
@@ -57,7 +57,7 @@ async function waitTaskDone(taskId: string, budgetMs: number): Promise<TaskRecor
   const start = Date.now();
   while (Date.now() - start < budgetMs) {
     const rec = server.store.getTask(taskId);
-    if (rec && rec.status !== "pending" && rec.status !== "in_progress") return rec;
+    if (rec && rec.status !== "pending" && rec.status !== "assigned" && rec.status !== "running") return rec;
     await sleep(500);
   }
   return server.store.getTask(taskId);
@@ -82,7 +82,7 @@ try {
     const step = STEPS[i];
     const task = server.createTask(deviceId, step.action, step.params);
     const rec = await waitTaskDone(task.taskId, 60_000);
-    const ok = rec?.status === "completed";
+    const ok = rec?.status === "succeeded";
     if (!ok) allCompleted = false;
     const evidence = {
       step: i + 1,
@@ -111,7 +111,7 @@ try {
     console.log(`  ${s.ok ? "PASS" : "FAIL"}  #${s.i} ${s.action.padEnd(14)} ${s.status}`);
   }
   console.log(`\n[run-actions] evidence dir: ${evidenceDir}`);
-  console.log(`[run-actions] overall: ${allCompleted ? "ALL COMPLETED" : "SOME FAILED/TIMED_OUT"}`);
+  console.log(`[run-actions] overall: ${allCompleted ? "ALL SUCCEEDED" : "SOME NOT SUCCEEDED (failed/timeout/cancelled)"}`);
   process.exitCode = allCompleted ? 0 : 1;
 } catch (err) {
   console.error("[run-actions] fatal:", err);

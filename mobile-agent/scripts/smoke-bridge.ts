@@ -3,7 +3,7 @@
  *
  * Boots a real BridgeServer on an ephemeral port, then simulates the phone
  * side with plain fetch (register -> poll -> execute -> post result -> poll
- * again). Exits 0 only when the PC service reports the task completed.
+ * again). Exits 0 only when the PC service reports the task succeeded.
  *
  * Usage: node scripts/smoke-bridge.mjs
  */
@@ -65,9 +65,16 @@ console.log("5. follow-up poll empty:", JSON.stringify(t2));
 
 // 6) PC recognizes completion
 const final = server.store.getTask(task.taskId);
-if (final?.status !== "completed" || !final?.result) throw new Error(`PC did not mark task completed: ${JSON.stringify(final)}`);
+if (final?.status !== "succeeded" || !final?.result) throw new Error(`PC did not mark task succeeded: ${JSON.stringify(final)}`);
 console.log("6. PC task status:", final.status, "result:", JSON.stringify(final.result));
 
+// 6b) phone acks start (assigned -> running); then a cancel on a new task
+const started = await post(`/api/tasks/${task.taskId}/started`, { taskId: task.taskId, startedAt: new Date().toISOString() });
+if (started.status !== 200) throw new Error(`/started failed: ${started.status}`);
+const cancelable = server.createTask("smoke-phone", "wait", { ms: 1000 });
+const cancel = await post(`/api/tasks/${cancelable.taskId}/cancel`, {});
+if (cancel.status !== 200) throw new Error(`/cancel failed: ${cancel.status}`);
+console.log("6b. /started + /cancel:", JSON.stringify(await cancel.json()));
 // 7) duplicate result re-send is accepted and flagged (idempotency)
 const dup = await post(`/api/tasks/${task.taskId}/result`, {
   taskId: task.taskId, success: true, result: null, error: null,
