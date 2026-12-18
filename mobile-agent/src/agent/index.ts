@@ -21,6 +21,7 @@ import type { McpPhoneTools } from "./mcp-tools.js";
 import { buildAgentSystemPrompt, type BuildSystemPromptOptions } from "./system-prompt.js";
 import type { MemoryStore } from "../memory/store.js";
 import type { MemoryCategory } from "../memory/types.js";
+import type { SkillStore } from "../skills/store.js";
 
 export interface MobileAgentOptions {
   model: ModelRuntime;
@@ -36,6 +37,10 @@ export interface MobileAgentOptions {
   memoryCategories?: MemoryCategory[];
   /** Max memories injected per turn (default 8). */
   memoryLimit?: number;
+  /** Optional Skills store (subtask 09). Bounded, relevance-ranked, advisory skill block injected into each user turn's prompt; execution still flows through the MCP tools and the authorization gate. */
+  skillStore?: SkillStore;
+  /** Max skills injected per turn (default 3). */
+  skillLimit?: number;
 }
 
 export interface AgentTurn {
@@ -61,6 +66,8 @@ export class MobileAgent {
   private readonly memoryStore: MemoryStore | undefined;
   private readonly memoryCategories: MemoryCategory[] | undefined;
   private readonly memoryLimit: number | undefined;
+  private readonly skillStore: SkillStore | undefined;
+  private readonly skillLimit: number | undefined;
 
   constructor(opts: MobileAgentOptions) {
     this.model = opts.model;
@@ -69,6 +76,8 @@ export class MobileAgent {
     this.memoryStore = opts.memoryStore;
     this.memoryCategories = opts.memoryCategories;
     this.memoryLimit = opts.memoryLimit;
+    this.skillStore = opts.skillStore;
+    this.skillLimit = opts.skillLimit;
 
     this.agent = new Agent({
       initialState: {
@@ -135,6 +144,19 @@ export class MobileAgent {
         this.agent.state.messages = [
           ...this.agent.state.messages,
           { role: "system", content: block, timestamp: Date.now() },
+        ];
+      }
+    }
+
+    // Subtask 09: a bounded, relevance-ranked, advisory skill block for this
+    // turn. Empty catalog / no relevance => "" => nothing appended (no
+    // context pollution). Skills never bypass the MCP tools or the gate.
+    if (this.skillStore) {
+      const skillBlock = this.skillStore.renderSkillBlockForTask({ text, limit: this.skillLimit });
+      if (skillBlock) {
+        this.agent.state.messages = [
+          ...this.agent.state.messages,
+          { role: "system", content: skillBlock, timestamp: Date.now() },
         ];
       }
     }

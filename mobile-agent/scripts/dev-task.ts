@@ -29,6 +29,7 @@ import { connectMcpPhoneTools } from "../src/agent/mcp-tools.js";
 import { createPhoneMcpServer, BridgeTaskExecutor } from "../src/mcp/index.js";
 import { TaskPlanner } from "../src/agent/planner.js";
 import { TaskEngine } from "../src/agent/executor.js";
+import { SkillStore } from "../src/skills/index.js";
 
 const DEFAULT_TASK =
   "Open the Settings app on the phone and confirm it is in the foreground. " +
@@ -66,6 +67,7 @@ function parseArgs(): {
     else if (a.startsWith("--max-steps=")) out.maxSteps = Number(split(a));
     else if (a === "--max-time" || a === "--max-time=") out.maxTimeMs = Number(a === "--max-time" ? args[i += 1] : split(a));
     else if (a.startsWith("--max-time=")) out.maxTimeMs = Number(split(a));
+    else if (a === "--skills") out.skills = true;
     else if (a === "--tool-timeout" || a === "--tool-timeout=") out.toolTimeoutMs = Number(a === "--tool-timeout" ? args[i += 1] : split(a));
     else if (a.startsWith("--tool-timeout=")) out.toolTimeoutMs = Number(split(a));
   }
@@ -108,12 +110,18 @@ async function main(): Promise<void> {
   });
   const toolNames = await mcp.names();
   const planner = new TaskPlanner({ model, toolNames, maxSteps: args.maxSteps ?? 12, logger });
+  const skillStore = args.skills ? new SkillStore({
+    directory: process.env.MA_SKILLS_DIR ?? "skills",
+    scanOptions: { knownTools: toolNames },
+  }) : undefined;
   const engine = new TaskEngine({
     model,
     mcpTools: mcp,
     planner,
     systemPromptOptions: { deviceLabel: config.deviceId },
     logger,
+    skillStore,
+    skillLimit: 3,
   });
 
   // High-risk gating.
@@ -136,6 +144,7 @@ async function main(): Promise<void> {
   console.log(`\n[dev-task] device=${config.deviceId} deviceOnline=${executor.isDeviceAvailable()}`);
   console.log(`[dev-task] task: ${task}`);
   if (args.plan) console.log(`[dev-task] planning: enabled (task_understand + task_decompose)`);
+  if (skillStore) console.log(`[dev-task] skills: ${skillStore.count()} loaded (advisory; will inject up to 3 relevant)`);
 
   const res = await engine.execute(task, {
     plan: args.plan,
@@ -160,6 +169,7 @@ async function main(): Promise<void> {
     console.log(`  ${s.index}. ${s.ok ? "OK " : "ERR"} ${s.tool} ${JSON.stringify(s.args)}`);
     if (s.result) console.log(`        -> ${s.result.split("\n").slice(0, 2).join(" | ")}`);
   }
+  if (res.injectedSkills?.length) console.log(`injected skills: ${res.injectedSkills.join(", ")}`);
   console.log(`\n--- Result ---`);
   console.log(`stopReason : ${res.stopReason}`);
   console.log(`verdict    : ${res.verdict}  (success=${res.success})`);

@@ -69,6 +69,29 @@ export type {
   TaskEngineOptions,
 } from "./agent/executor.js";
 
+// Subtask 09: Skills system (Markdown) — bounded, relevance-ranked, advisory
+// skill injection; never bypasses the MCP phone tools or the authorization gate.
+export {
+  SkillStore,
+  renderSkillBlock,
+  parseSkill,
+  scanSkillsDirectory,
+  listSkillFiles,
+  openSkillStore,
+  defaultSkillsDir,
+  SKILL_STATUSES,
+} from "./skills/index.js";
+export type {
+  Skill,
+  ParsedSkill,
+  SkillExecutionRecord,
+  ScoredSkill,
+  SkillSearchOptions,
+  SkillStatus,
+  ScanOptions,
+  ScanResult,
+} from "./skills/index.js";
+
 // Subtask 08: Memory system (SQLite + Markdown) — long-term memory with
 // 4 categories, confidence levels, source tracking, secret guard, FTS5
 // relevance retrieval and bounded context injection.

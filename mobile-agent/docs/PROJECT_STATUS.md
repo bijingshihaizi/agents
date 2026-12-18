@@ -1,7 +1,8 @@
 # Mobile Agent 项目状态（PROJECT_STATUS）
 
 > 维护规则：仅依据实际代码与测试证据更新，不虚报、不删除历史。
-> 最近更新：2026-12-18（Asia/Shanghai），**子任务 08 Memory 记忆系统 代码交付 + 39/39 新增单测（memory-store 33 + memory-agent 6）+ 全量 156/156 回归 PASS + `memory:demo` 持久化/相关性/秘密拒绝实跑通过**（详见 docs/08-memory-system.md）
+> 最近更新：2026-12-18（Asia/Shanghai），**子任务 09 Skills 技能系统 代码交付 + 26/26 新增单测（skills-parser 9 + skills-store 7 + skills-agent 10）+ 全量 182/182 回归 PASS + `skills:demo` 实跑通过**（详见 docs/09-skills-system.md）
+> 历史：子任务 08 Memory 记忆系统 代码交付 + 39/39 新增单测（memory-store 33 + memory-agent 6）+ 全量 156/156 回归 PASS + `memory:demo` 持久化/相关性/秘密拒绝实跑通过（详见 docs/08-memory-system.md）
 > 历史：子任务 07 实机验证回填：V7#1（打开设置确认前台）PASS、V7#3（点A→等B→返回→再确认，6 步全 succeeded）PASS；V7#2（打开浏览器搜索 X）多步骤执行 PASS（8 步真实执行、搜索页打开），末轮模型遇 Agnes 免费层 429 速率限制 → 达成度判定保留 PENDING（429 恢复后重跑闭环）**：Pi Core 集成（src/agent/）代码 + 104/104 单测 + opt-in 真实模型测试 2/2 PASS（端点 http://127.0.0.1:8317/v1，agnes-3.0-flash，AGNES_API_KEY）+ 工具调用测试 PASS；6 项验收全部 PASS，其中 V6#2 工具调用落真实手机已 PASS（2026-12-18 `dev:agent:bridge` 实机 launch_app succeeded，用户目视确认设置页打开）**
 > 历史：子任务 07 代码交付 + 13/13 单测 + 117/117 全量回归（2026-12-18 上午）；同日 03:12–03:15 实机 V7#1~#3 三轮（详见 docs/07-task-planning-engine.md §6 与下方实机记录）
 > 历史：子任务 06 完成 + 模型端点配置实跑通过（2026-12-17）—— 详见 docs/06-pi-core-integration.md
@@ -9,7 +10,7 @@
 > 历史：子任务 04 收口 代码 + 78/78 单测 + 实机回归 V4#1~#5 全部 PASS（2026-12-17 10:02 echo / reconnect:check / cancel:check 三轮铁证）
 
 ## 当前项目版本
-- `mobile-agent@0.8.0`（package.json；0.1.0 → 0.2.0 → 0.3.0 → 0.4.0 → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 对应子任务 01/02/03/04/05/06/07/08 交付）
+- `mobile-agent@0.9.0`（package.json；0.1.0 → 0.2.0 → 0.3.0 → 0.4.0 → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 对应子任务 01/02/03/04/05/06/07/08/09 交付）
 
 ## 任务完成度
 - **已完成：子任务 01（项目骨架与依赖验证）**
@@ -39,7 +40,15 @@ ode --check` 通过；**实机回归 V4#1~#5 全部 PASS（2026-12-17 10:02–10
   - Agent 集成（加法）：`TaskEngine`/`MobileAgent` 可选 `memoryStore`，执行前注入相关记忆、执行后写 session 记忆
   - 新增 39 项单测（memory-store 33 + memory-agent 6），全量回归 **156/156 PASS**；`dev-memory` 实跑持久化/相关性/秘密拒绝
   - 交付物 `docs/08-memory-system.md`（数据库结构文档 + 测试报告）
-- 未完成：子任务 09 ~ 12
+- **已完成：子任务 09（Skills 技能系统）— 代码交付 2026-12-18**
+  - `src/skills/`：Markdown Skills 系统（types/parser/store/index），扫描 + 元数据读取 + 有界相关性检索 + 按任务注入 advisory block + 执行过程记录
+  - 3 个示例 Skill（`skills/browser`、`skills/app-navigation`、`skills/common`，2 verified + 1 unverified）
+  - Agent 集成（加法）：`TaskEngine` / `MobileAgent` 可选 `skillStore`，注入有界相关 skill，记录执行过程；不配置时字节不变
+  - 约束全部落实：skill 不绕过 MCP / 不代替权限门 / unverified 显式标注 / 有界注入（≤6000 字符）
+  - 新增 26 项单测（skills-parser 9 + skills-store 7 + skills-agent 10），全量回归 **182/182 PASS**；`skills:demo` 实跑通过
+  - 交付物 `docs/09-skills-system.md`；`package.json` 0.8.0 → 0.9.0；脚本 + `skills:demo` / `test:skills`
+  - **PENDING DEVICE TEST**：`dev:task --skills` 需手机在线做端到端（skill 注入 + 真实手机工具调用）；当前手机离线，如实标记 PENDING，不虚报完成
+- 未完成：子任务 10 ~ 12
 - **已完成：子任务 06（Pi Core 集成）— 代码交付 2026-12-17**
   - `src/agent/`：`model.ts`（模型运行时：内置 catalog / 自定义 OpenAI 兼容 provider，复用 pi-ai，不重造协议适配器）、`mcp-tools.ts`（真 MCP Client 桥到 Pi AgentTool）、`system-prompt.ts`（Agent 系统提示，不写死手机步骤）、`index.ts`（`MobileAgent` 门面：工具识别 + 对话循环 + 连续对话 + 诚实 BLOCKED）
   - 全部 PC 侧自动化测试 104/104 PASS；工具调用测试（真 MCP 协议）PASS；**真实模型调用 PASS（端点 127.0.0.1:8317/v1 实跑）+ 实机工具调用落真实手机 PASS（2026-12-18 `dev:agent:bridge` launch_app succeeded）** —— 子任务 06 全闭环
@@ -553,7 +562,68 @@ pm run test:phone-actions` 做端到端回归（02/03 已有实机记录，04 �
 
 > 子任务 07 代码/单测/真实模型结构层全部 PASS；「3 个真实多步骤手机操作任务」的**实机执行**依赖手机在线，当前未连，如实标记 PENDING DEVICE TEST，不虚报完成。
 
+
+## 已完成：子任务 09（Skills 技能系统）— 代码交付 2026-12-18
+
+### 工作内容（对照子任务书 §工作内容）
+| 工作项 | 实现 | 位置 |
+|--------|------|------|
+| 1. Skills 文件扫描 | `scanSkillsDirectory` / `listSkillFiles`（SKILL.md、容错、非 skill 文件 skip 而非虚构） | `src/skills/parser.ts` |
+| 2. Skills 元数据读取 | `parseSkill`（frontmatter key:value + 可选中文字段别名 + 引号剥离 + 缺字段报 required） | `src/skills/parser.ts` |
+| 3. Skills 加载 | `SkillStore`（目录扫描 + 内存 + `reload()` 热重载） | `src/skills/store.ts` |
+| 4. Skills 检索 | `retrievalForTask`（有界、相关性排序、tool/status 过滤） | `src/skills/store.ts` |
+| 5. 按任务注入相关 Skill | `renderSkillBlockForTask`（advisory block，标注 verified/unverified，≤6000 字符） | `src/skills/store.ts` + Agent 集成 |
+| 6. Skill 执行过程记录 | `recordExecution` / `executionRecords`（≤200 条，观察真实结果，不假设成功） | `src/skills/store.ts` + Agent 集成 |
+
+### 约束对照（子任务书 §约束）
+| 约束 | 实现 | 验证 |
+|------|------|------|
+| Skill 不得直接绕过 MCP 操作手机 | Skill 是 advisory 文本；phone_* 调用仍走 MCP→Bridge→手机 | `tests/skills-agent.test.ts`：action 仍经 MCP executor 落下 |
+| Skill 不能代替权限检查 | 授权门（`beforeToolCall`）独立于 skill 注入；block 明示「never bypasses MCP/authorization」 | 授权门代码不变；`TaskEngine` 高风险暂停仍独立生效 |
+| Skill 不得将未验证的经验写成确定事实 | `status`（verified/unverified）；渲染块显式 `[verified]` / `[unverified]`；默认 unverified | `tests/skills-parser.test.ts`（unknown status → unverified + warning）|
+| 不得一次性将所有 Skill 全部注入模型 | 有界检索（默认 5，≤20）+ block ≤6000 字符；无相关性返回空串 | `tests/skills-store.test.ts`（limit + 6000 cap）|
+
+### 示例 Skills（子任务书 §验收标准：至少两个真实可用 Skill）
+| Skill | 目录 | status | 证据 |
+|-------|------|--------|------|
+| open-huawei-browser-search | `skills/browser/` | **verified** | V7#2 2026-12-18：launch_app 浏览器→com.huawei.browser，ui_tree×2+click×2 succeeded |
+| launch-settings-and-confirm | `skills/app-navigation/` | **verified** | V6#2 / V7#1 2026-12-18：launch_app com.android.settings succeeded + 用户目视确认 |
+| inspect-before-act | `skills/common/` | unverified | 方法论原则（先检查再操作），未绑定单一实机流程，如实标记 unverified |
+
+### 代码测试（全部实际执行 2026-12-18）
+| 命令 | 结果 | 退出码 |
+|------|------|--------|
+| `npx tsc -p tsconfig.json --noEmit` | 0 错误 | 0 |
+| `npx vitest run tests/skills-parser.test.ts tests/skills-store.test.ts tests/skills-agent.test.ts` | **26/26 passed** | 0 |
+| `npm test`（全量 22 文件） | **182/182 passed**（较 08 的 156 新增 26；3 skipped 为 opt-in 实机测试） | 0 |
+| `npm run skills:demo` | 解析 3 skill、检索排序正确、advisory block 3056 字符、执行记录 3 条、0 个 unknown-tool 告警，`ALL OK` | 0 |
+
+### 修改文件（子任务 09）
+- 新增：
+  - `src/skills/types.ts`、`src/skills/parser.ts`、`src/skills/store.ts`、`src/skills/index.ts`（替换原占位注释）
+  - `skills/browser/SKILL.md`、`skills/app-navigation/SKILL.md`、`skills/common/SKILL.md`
+  - `tests/skills-parser.test.ts`（9）、`tests/skills-store.test.ts`（7）、`tests/skills-agent.test.ts`（10）
+  - `scripts/dev-skills.ts`（`skills:demo` 验收工具）
+  - `docs/09-skills-system.md`（格式文档 + 测试报告）
+- 修改：
+  - `src/agent/executor.ts`（`TaskEngineOptions` + 可选 `skillStore`/`skillLimit`；注入 skill block；`recordExecution`；`TaskExecutionResult.injectedSkills`）
+  - `src/agent/index.ts`（`MobileAgentOptions` + 可选 `skillStore`/`skillLimit`；每轮注入 advisory skill block）
+  - `src/config/index.ts`（`MobileAgentConfig.skillsDir` + `MA_SKILLS_DIR` 解析）
+  - `src/index.ts`（导出 skills 公共 API；文档头 08→09）
+  - `.env.example`（+`MA_SKILLS_DIR` 说明块）
+  - `scripts/dev-task.ts`（`--skills` opt-in 标志，默认关闭）
+  - `package.json`（0.8.0 → 0.9.0；脚本 + `skills:demo` / `test:skills`）
+  - `docs/PROJECT_STATUS.md`（本文件）
+
+### 待实机验证项目（子任务 09，PENDING DEVICE TEST，见 docs/09-skills-system.md §4）
+| 编号 | 调用点 | 状态 |
+|------|--------|------|
+| V9#1 | `npm run skills:demo`（纯代码层） | **PASS（2026-12-18 实跑，3 skill 解析/检索/注入/记录全通）** |
+| V9#2 | `npm run dev:task --task="打开设置" --plan --skills`（skill 注入 + 真实手机工具调用） | **PENDING DEVICE TEST**（需手机在线；当前离线，不虚报完成） |
 ## 下一项允许执行的任务
-- **子任务 09：Skills 技能系统**（需用户明确下达指令后开始；前置 08 已交付）
+- **子任务 10：日志、追踪与错误恢复**（需用户明确下达指令后开始；前置 09 已交付）
+- （子任务 09 已交付代码 + 26/26 新增单测 + 全量 182/182 回归 PASS + `skills:demo` 实跑通过；纯代码/结构层 PASS；**唯一遗留：V9#2 `dev:task --skills` 实机端到端待手机在线跑 `npm run dev:task --task="打开设置" --plan --skills` 闭环，非阻塞项**）
+- （子任务 07 已交付代码 + 117/117 单测 + 实机 V7#1/V7#3 PASS、V7#2 多步骤执行 PASS；**遗留：V7#2 达成度判定待 Agnes 429 恢复后重跑 `npm run dev:task -- --task="打开浏览器，搜索关键词 X，把结果告诉我" --plan` 闭环，非阻塞项**）
+- （子任务 08 已交付代码 + 39/39 新增单测 + 全量 156/156 回归 PASS + `memory:demo` 持久化/相关性/秘密拒绝实跑通过；纯代码/结构层，无实机依赖）
 - （子任务 07 已交付代码 + 117/117 单测 + 实机 V7#1/V7#3 PASS、V7#2 多步骤执行 PASS；**唯一遗留：V7#2 达成度判定待 Agnes 429 恢复后重跑 `npm run dev:task -- --task="打开浏览器，搜索关键词 X，把结果告诉我" --plan` 闭环，非阻塞项**）
 - （子任务 08 已交付代码 + 39/39 新增单测 + 全量 156/156 回归 PASS + `memory:demo` 持久化/相关性/秘密拒绝实跑通过；纯代码/结构层，无实机依赖）

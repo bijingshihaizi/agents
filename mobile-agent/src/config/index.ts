@@ -40,6 +40,8 @@ export interface MobileAgentConfig {
   logDir: string;
   /** Explicit path to the Memory SQLite database (subtask 08); default <dataDir>/memory/memory.db. */
   memoryDb: string | undefined;
+  /** Directory holding the Markdown skill files (subtask 09); default <projectRoot>/skills. */
+  skillsDir: string | undefined;
 }
 
 const projectRoot = path.resolve(process.cwd());
@@ -96,6 +98,7 @@ export function loadConfig(env: Record<string, string> = loadDotEnv()): MobileAg
     dataDir: path.join(projectRoot, "data"),
     logDir: path.join(projectRoot, "logs"),
     memoryDb: resolve("MA_MEMORY_DB", env) ?? undefined,
+    skillsDir: resolve("MA_SKILLS_DIR", env) ?? undefined,
   };
 }
 

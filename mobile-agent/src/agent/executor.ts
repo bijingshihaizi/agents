@@ -37,6 +37,7 @@ import type { McpPhoneTools } from "./mcp-tools.js";
 import { buildAgentSystemPrompt, type BuildSystemPromptOptions } from "./system-prompt.js";
 import { TaskPlanner, assistantText, type TaskPlan, type TaskUnderstanding } from "./planner.js";
 import type { MemoryStore } from "../memory/store.js";
+import type { SkillStore } from "../skills/store.js";
 import { memoryContextForTask, recordSessionMemory } from "./memory-integration.js";
 import type { Logger } from "../logger/index.js";
 
@@ -79,6 +80,8 @@ export interface TaskExecutionResult {
   summary: string;
   summarySource: "model" | "fallback";
   durationMs: number;
+  /** Skill ids actually injected into this run's prompt (subtask 09). */
+  injectedSkills?: string[];
   error?: string;
 }
 
@@ -111,6 +114,10 @@ export interface TaskEngineOptions {
   memoryCategories?: import("../memory/types.js").MemoryCategory[];
   /** Max memories injected into the prompt (default 8). */
   memoryLimit?: number;
+  /** Optional Skills store (subtask 09). When set, a bounded, relevance-ranked, advisory skill block is injected into the prompt; execution still flows through the MCP tools and the authorization gate. */
+  skillStore?: SkillStore;
+  /** Max skills injected into the prompt (default 3). */
+  skillLimit?: number;
 }
 
 export class TaskEngine {
@@ -122,6 +129,8 @@ export class TaskEngine {
   private readonly memoryStore: MemoryStore | undefined;
   private readonly memoryCategories: import("../memory/types.js").MemoryCategory[] | undefined;
   private readonly memoryLimit: number | undefined;
+  private readonly skillStore: SkillStore | undefined;
+  private readonly skillLimit: number | undefined;
 
   constructor(opts: TaskEngineOptions) {
     this.model = opts.model;
@@ -132,6 +141,8 @@ export class TaskEngine {
     this.memoryStore = opts.memoryStore;
     this.memoryCategories = opts.memoryCategories;
     this.memoryLimit = opts.memoryLimit;
+    this.skillStore = opts.skillStore;
+    this.skillLimit = opts.skillLimit;
   }
 
   /** Run one task end to end with the execution controls. */
@@ -258,10 +269,24 @@ export class TaskEngine {
         })
       : "";
 
+    // Subtask 09: task-relevant skills (bounded, relevance-ranked, advisory).
+    // Empty catalog / no relevance => "" => prompt is byte-identical to the
+    // subtask-08 version (no context pollution).
+    let skillBlock = "";
+    const injectedSkills: string[] = [];
+    if (this.skillStore) {
+      skillBlock = this.skillStore.renderSkillBlockForTask({ text: taskText, limit: this.skillLimit });
+      const scored = this.skillStore
+        .retrievalForTask({ text: taskText, limit: this.skillLimit })
+        .filter((x) => x.score > 0);
+      injectedSkills.push(...scored.map((x) => x.skill.id));
+    }
+
     const systemPrompt = [
       buildAgentSystemPrompt({ ...this.systemPromptOptions, maxStepsHint: maxSteps }),
       plan ? this.planner!.planForModel(plan) : "",
       memoryBlock,
+      skillBlock,
       directivesBlock(maxSteps),
     ]
       .filter(Boolean)
@@ -350,6 +375,7 @@ export class TaskEngine {
       summary: text,
       summarySource: source,
       durationMs: Date.now() - started,
+      ...(injectedSkills.length > 0 ? { injectedSkills } : {}),
       error: run.modelError || undefined,
     };
 
@@ -365,6 +391,24 @@ export class TaskEngine {
         });
       }
     }
+
+    // Subtask 09: record the skill execution process (work item 6) for the
+    // skills actually injected. The observed outcome is recorded honestly — a
+    // skill's success is never assumed; it is tied to the real task result.
+    if (this.skillStore && injectedSkills.length > 0) {
+      for (const id of injectedSkills) {
+        const sk = this.skillStore.getById(id);
+        if (!sk) continue;
+        this.skillStore.recordExecution({
+          skillId: sk.id,
+          task: taskText,
+          status: sk.status,
+          taskSuccess: result.success,
+          stopReason: result.stopReason,
+        });
+      }
+    }
+
     return result;
   }
 
