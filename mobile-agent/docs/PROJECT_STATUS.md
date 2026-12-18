@@ -619,7 +619,7 @@ pm run test:phone-actions` 做端到端回归（02/03 已有实机记录，04 �
 | 编号 | 调用点 | 状态 |
 |------|--------|------|
 | V9#1 | `npm run skills:demo`（纯代码层） | **PASS（2026-12-18 实跑，3 skill 解析/检索/注入/记录全通）** |
-| V9#2 | `dev:task --skills`（skill 注入 + 真实手机工具调用） | **PARTIAL PASS：skill 注入路径已证明；真机工具调用因设备 13:52 起离线而未完成完整闭环（见 13:50–13:53 记录）；设备在线时真机 2/2 已多轮 PASS** |
+| V9#2 | `dev:task --plan --skills`（skill 注入 + 真实手机工具调用） | **PASS（06:07 实机闭环：--plan + --skills + 设备在线；3/3 步 succeeded，VERDICT: ACHIEVED，exit 0；`injected skills: app-navigation, common, browser` 直接证明注入路径；规划器裸数组修复也在真机+真实模型上跑通）** |
 ### 真机回归记录（子任务 09 后，2026-12-18 13:22 +08 / 05:22 UTC，手机 HUAWEI SEA-AL00 @ sea-al00 在线，0.9.0 代码）
 | 事实 | 结果 |
 |------|------|
@@ -643,7 +643,7 @@ pm run test:phone-actions` 做端到端回归（02/03 已有实机记录，04 �
 
 ## 下一项允许执行的任务
 - **子任务 10：日志、追踪与错误恢复**（需用户明确下达指令后开始；前置 09 已交付）
-- （子任务 09 已交付代码 + 26/26 新增单测 + 全量 182/182 回归 PASS + `skills:demo` 实跑通过；纯代码/结构层 PASS；**V9#2 skill 注入路径已证明（`injected skills:` 行）**；验证期间发现并修复子任务 07 规划器裸数组缺陷（+3 回归单测，全量 185/185 PASS）；V9#2 完整 `--plan --skills`+设备在线的单一闭环命令待手机在线执行，非阻塞项）
+- （子任务 09 已交付代码 + 26/26 新增单测 + 全量 182/182 回归 PASS + skills:demo 实跑通过；纯代码/结构层 PASS；**V9#2 已于 06:07 实机闭环 PASS**（--plan+--skills+设备在线，3/3 succeeded，ACHIEVED，injected skills: 行证明注入）；验证期间发现并修复子任务 07 规划器裸数组缺陷（+3 回归单测，全量 185/185 PASS）；**子任务 09 实机验收全部闭环，无遗留 PENDING**）
 - （提示：`npm run <script> --key=value` 中 `--key=value` 被 npm 吞为自身配置，须写 `npm run <script> -- --key=value` 才能传给脚本；直接 `npx tsx scripts/<file>.ts` 则无需 `--`）
 - （子任务 07 已交付代码 + 117/117 单测 + 实机 V7#1/V7#3 PASS、V7#2 多步骤执行 PASS；**遗留：V7#2 达成度判定待 Agnes 429 恢复后重跑 `npm run dev:task -- --task="打开浏览器，搜索关键词 X，把结果告诉我" --plan` 闭环，非阻塞项**）
 - （子任务 08 已交付代码 + 39/39 新增单测 + 全量 156/156 回归 PASS + `memory:demo` 持久化/相关性/秘密拒绝实跑通过；纯代码/结构层，无实机依赖）
