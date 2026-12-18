@@ -1,7 +1,8 @@
 # Mobile Agent 项目状态（PROJECT_STATUS）
 
 > 维护规则：仅依据实际代码与测试证据更新，不虚报、不删除历史。
-> 最近更新：2026-12-18（Asia/Shanghai），**子任务 09 Skills 技能系统 代码交付 + 26/26 新增单测（skills-parser 9 + skills-store 7 + skills-agent 10）+ 全量 182/182 回归 PASS + `skills:demo` 实跑通过**（详见 docs/09-skills-system.md）
+> 最近更新：2026-12-18（Asia/Shanghai），**子任务 10 日志、追踪与错误恢复 代码交付 + 31/31 新增单测（trace-errors 16 + trace-task-trace 11 + trace-engine 4）+ 全量 216/216 回归 PASS + `trace:faults` 代码层故障模拟 7/7 PASS（详见 docs/10-task-tracing.md）**
+> 历史：子任务 09 Skills 技能系统 代码交付 + 26/26 新增单测（skills-parser 9 + skills-store 7 + skills-agent 10）+ 全量 182/182 回归 PASS + `skills:demo` 实跑通过（详见 docs/09-skills-system.md）
 > 历史：子任务 08 Memory 记忆系统 代码交付 + 39/39 新增单测（memory-store 33 + memory-agent 6）+ 全量 156/156 回归 PASS + `memory:demo` 持久化/相关性/秘密拒绝实跑通过（详见 docs/08-memory-system.md）
 > 历史：子任务 07 实机验证回填：V7#1（打开设置确认前台）PASS、V7#3（点A→等B→返回→再确认，6 步全 succeeded）PASS；V7#2（打开浏览器搜索 X）多步骤执行 PASS（8 步真实执行、搜索页打开），末轮模型遇 Agnes 免费层 429 速率限制 → 达成度判定保留 PENDING（429 恢复后重跑闭环）**：Pi Core 集成（src/agent/）代码 + 104/104 单测 + opt-in 真实模型测试 2/2 PASS（端点 http://127.0.0.1:8317/v1，agnes-3.0-flash，AGNES_API_KEY）+ 工具调用测试 PASS；6 项验收全部 PASS，其中 V6#2 工具调用落真实手机已 PASS（2026-12-18 `dev:agent:bridge` 实机 launch_app succeeded，用户目视确认设置页打开）**
 > 历史：子任务 07 代码交付 + 13/13 单测 + 117/117 全量回归（2026-12-18 上午）；同日 03:12–03:15 实机 V7#1~#3 三轮（详见 docs/07-task-planning-engine.md §6 与下方实机记录）
@@ -10,7 +11,7 @@
 > 历史：子任务 04 收口 代码 + 78/78 单测 + 实机回归 V4#1~#5 全部 PASS（2026-12-17 10:02 echo / reconnect:check / cancel:check 三轮铁证）
 
 ## 当前项目版本
-- `mobile-agent@0.9.0`（package.json；0.1.0 → 0.2.0 → 0.3.0 → 0.4.0 → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 对应子任务 01/02/03/04/05/06/07/08/09 交付）
+- `mobile-agent@0.10.0`（package.json；0.1.0 → 0.2.0 → 0.3.0 → 0.4.0 → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 → 0.9.0 → 0.10.0 对应子任务 01/02/03/04/05/06/07/08/09/10 交付）
 
 ## 任务完成度
 - **已完成：子任务 01（项目骨架与依赖验证）**
@@ -48,7 +49,17 @@ ode --check` 通过；**实机回归 V4#1~#5 全部 PASS（2026-12-17 10:02–10
   - 新增 26 项单测（skills-parser 9 + skills-store 7 + skills-agent 10），全量回归 **182/182 PASS**；`skills:demo` 实跑通过
   - 交付物 `docs/09-skills-system.md`；`package.json` 0.8.0 → 0.9.0；脚本 + `skills:demo` / `test:skills`
   - **PENDING DEVICE TEST**：`dev:task --skills` 需手机在线做端到端（skill 注入 + 真实手机工具调用）；当前手机离线，如实标记 PENDING，不虚报完成
-- 未完成：子任务 10 ~ 12
+- **已完成：子任务 10（日志、追踪与错误恢复）— 代码交付 2026-12-18**
+  - `src/trace/`（新增模块）：`TaskTrace`（唯一 taskId/stepId、10 类事件、JSONL 持久化 `<traceDir>/<taskId>.jsonl`、离线回放 `TaskTrace.load()` + `replay()` + `failure()` 定位失败到 模块/步骤/code）、`errors.ts`（统一错误分类：12 个 code × 责任模块，基于本项目真实产生的错误文本做模式映射，未知落 unknown_error 不武断改码）
+  - 引擎集成（加法，不改变子任务 07 行为）：`TaskEngine` 可选 `trace` / `traceDir` / `traceSecrets`；结果新增 `taskId` / `traceFile` / `failure` 字段；未配置时结果对象无上述字段（字节兼容，单测保证）
+  - 关键截图关联：get_screenshot 结果解析出 path/sizeBytes/verified 记 `screenshot` 事件，挂到 task/step/bridgeTask
+  - 重试记录：同参重复调用记 `retry.record`；熔断/步限/超时等控制流停止在 finish 前记任务级 `error.record`（module 按 stopReason 归属）
+  - `scripts/dev-task.ts` 默认开追踪（写 `logs/traces/`，MA_TRACE_DIR 可配），输出 trace 文件 + 失败定位行；`scripts/dev-trace-faults.ts` 代码层故障模拟（faux 模型 + 脚本执行器，7 场景，非实机）
+  - 新增 31 项单测（tests/trace-errors 16 + tests/trace-task-trace 11 + tests/trace-engine 4），全量回归 **216/216 PASS**；`trace:faults` 7/7 场景定位符合期望
+  - 交付物：`docs/10-task-tracing.md`（任务追踪文档 + 错误码表 + 还原方法 + 测试证据）；`package.json` 0.9.0 → 0.10.0；脚本 +`test:trace` / `trace:faults`；`.env.example` +`MA_TRACE_DIR`
+  - **诚实边界**：本子任务的故障模拟为**代码层**（无网络无手机）；实机故障回归归 **PENDING DEVICE TEST**，不虚报完成
+  - 修复（顺带）：TaskTrace 深脱敏 bug（嵌套 errorClassified.detail 未脱敏 → 改 deepMask 递归脱敏，单测断言文件内不出现配置 secret）
+- 未完成：子任务 11 ~ 12
 - **已完成：子任务 06（Pi Core 集成）— 代码交付 2026-12-17**
   - `src/agent/`：`model.ts`（模型运行时：内置 catalog / 自定义 OpenAI 兼容 provider，复用 pi-ai，不重造协议适配器）、`mcp-tools.ts`（真 MCP Client 桥到 Pi AgentTool）、`system-prompt.ts`（Agent 系统提示，不写死手机步骤）、`index.ts`（`MobileAgent` 门面：工具识别 + 对话循环 + 连续对话 + 诚实 BLOCKED）
   - 全部 PC 侧自动化测试 104/104 PASS；工具调用测试（真 MCP 协议）PASS；**真实模型调用 PASS（端点 127.0.0.1:8317/v1 实跑）+ 实机工具调用落真实手机 PASS（2026-12-18 `dev:agent:bridge` launch_app succeeded）** —— 子任务 06 全闭环
@@ -642,7 +653,8 @@ pm run test:phone-actions` 做端到端回归（02/03 已有实机记录，04 �
 
 
 ## 下一项允许执行的任务
-- **子任务 10：日志、追踪与错误恢复**（需用户明确下达指令后开始；前置 09 已交付）
+- **子任务 11：安全与授权机制**（需用户明确下达指令后开始；前置 10 已交付）
+- （子任务 10 已交付代码 + 31/31 新增单测 + 全量 216/216 回归 PASS + `trace:faults` 代码层故障模拟 7/7 PASS；交付物 docs/10-task-tracing.md；**遗留（非阻塞）：实机故障回归（设备离线/控件未找到等真实场景）待手机在线时验证，归 PENDING DEVICE TEST**）
 - （子任务 09 已交付代码 + 26/26 新增单测 + 全量 182/182 回归 PASS + skills:demo 实跑通过；纯代码/结构层 PASS；**V9#2 已于 06:07 实机闭环 PASS**（--plan+--skills+设备在线，3/3 succeeded，ACHIEVED，injected skills: 行证明注入）；验证期间发现并修复子任务 07 规划器裸数组缺陷（+3 回归单测，全量 185/185 PASS）；**子任务 09 实机验收全部闭环，无遗留 PENDING**）
 - （提示：`npm run <script> --key=value` 中 `--key=value` 被 npm 吞为自身配置，须写 `npm run <script> -- --key=value` 才能传给脚本；直接 `npx tsx scripts/<file>.ts` 则无需 `--`）
 - （子任务 07 已交付代码 + 117/117 单测 + 实机 V7#1/V7#3 PASS、V7#2 多步骤执行 PASS；**遗留：V7#2 达成度判定待 Agnes 429 恢复后重跑 `npm run dev:task -- --task="打开浏览器，搜索关键词 X，把结果告诉我" --plan` 闭环，非阻塞项**）

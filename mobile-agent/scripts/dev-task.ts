@@ -30,6 +30,7 @@ import { createPhoneMcpServer, BridgeTaskExecutor } from "../src/mcp/index.js";
 import { TaskPlanner } from "../src/agent/planner.js";
 import { TaskEngine } from "../src/agent/executor.js";
 import { SkillStore } from "../src/skills/index.js";
+import { TaskTrace } from "../src/trace/index.js";
 
 const DEFAULT_TASK =
   "Open the Settings app on the phone and confirm it is in the foreground. " +
@@ -53,6 +54,7 @@ function parseArgs(): {
     highRiskPolicy: "auto" | "always";
     approve: boolean;
     toolTimeoutMs?: number;
+    traceId?: string;
   } = { plan: false, highRiskPolicy: "auto", approve: false };
   for (let i = 0; i < args.length; i += 1) {
     const a = args[i];
@@ -68,6 +70,7 @@ function parseArgs(): {
     else if (a === "--max-time" || a === "--max-time=") out.maxTimeMs = Number(a === "--max-time" ? args[i += 1] : split(a));
     else if (a.startsWith("--max-time=")) out.maxTimeMs = Number(split(a));
     else if (a === "--skills") out.skills = true;
+    else if (a === "--trace-id" || a.startsWith("--trace-id=")) out.traceId = a === "--trace-id" ? args[i += 1] : split(a);
     else if (a === "--tool-timeout" || a === "--tool-timeout=") out.toolTimeoutMs = Number(a === "--tool-timeout" ? args[i += 1] : split(a));
     else if (a.startsWith("--tool-timeout=")) out.toolTimeoutMs = Number(split(a));
   }
@@ -114,6 +117,11 @@ async function main(): Promise<void> {
     directory: process.env.MA_SKILLS_DIR ?? "skills",
     scanOptions: { knownTools: toolNames },
   }) : undefined;
+  const trace = new TaskTrace({
+    taskId: args.traceId,
+    traceDir: config.traceDir,
+    secrets: [config.accessToken, config.modelApiKey].filter((x): x is string => Boolean(x)),
+  });
   const engine = new TaskEngine({
     model,
     mcpTools: mcp,
@@ -122,6 +130,7 @@ async function main(): Promise<void> {
     logger,
     skillStore,
     skillLimit: 3,
+    trace,
   });
 
   // High-risk gating.
@@ -177,6 +186,16 @@ async function main(): Promise<void> {
   if (res.error) console.log(`error      : ${res.error}`);
   console.log(`\n--- Summary (${res.summarySource}) ---\n${res.summary}`);
 
+  if (res.traceFile) {
+    console.log("[dev-task] trace : " + res.traceFile + " (taskId=" + res.taskId + ")");
+  }
+  if (res.failure) {
+    console.log(
+      "[dev-task] failed in module " + res.failure.module +
+        " at step " + res.failure.stepId +
+        " (code=" + res.failure.code + "): " + res.failure.detail,
+    );
+  }
   const ok = res.success;
   console.log(`\n[dev-task] ${ok ? "TASK ACHIEVED" : "TASK NOT ACHIEVED (honest result; see stopReason/summary)"}`);
   process.exit(ok ? 0 : 1);

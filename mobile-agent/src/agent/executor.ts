@@ -39,6 +39,7 @@ import { TaskPlanner, assistantText, type TaskPlan, type TaskUnderstanding } fro
 import type { MemoryStore } from "../memory/store.js";
 import type { SkillStore } from "../skills/store.js";
 import { memoryContextForTask, recordSessionMemory } from "./memory-integration.js";
+import { TaskTrace } from "../trace/index.js";
 import type { Logger } from "../logger/index.js";
 
 export type TaskStopReason =
@@ -83,6 +84,16 @@ export interface TaskExecutionResult {
   /** Skill ids actually injected into this run's prompt (subtask 09). */
   injectedSkills?: string[];
   error?: string;
+  /**
+   * Unique task id for this run (subtask 10). Present when a trace was
+   * recorded (injected or auto-created). Lets a full run be reconstructed
+   * from the trace file alone.
+   */
+  taskId?: string;
+  /** The persisted JSONL trace file, when tracing is enabled. */
+  traceFile?: string;
+  /** Which module + step a failure was located in (null/absent when none observed). */
+  failure?: { code: string; module: string; stepId: string; tool: string; detail: string } | null;
 }
 
 export interface TaskExecutionOptions {
@@ -118,6 +129,16 @@ export interface TaskEngineOptions {
   skillStore?: SkillStore;
   /** Max skills injected into the prompt (default 3). */
   skillLimit?: number;
+  /**
+   * Pre-built task trace to record into (subtask 10). When omitted, one is
+   * auto-created per execute() call if `traceDir` is set. Without either, the
+   * engine behaves byte-for-byte as before subtask 10.
+   */
+  trace?: TaskTrace;
+  /** Directory to persist one JSONL trace file per task (subtask 10). */
+  traceDir?: string;
+  /** Values masked in persisted trace free-text (tokens, API keys). */
+  traceSecrets?: readonly string[];
 }
 
 export class TaskEngine {
@@ -131,6 +152,9 @@ export class TaskEngine {
   private readonly memoryLimit: number | undefined;
   private readonly skillStore: SkillStore | undefined;
   private readonly skillLimit: number | undefined;
+  private readonly trace: TaskTrace | undefined;
+  private readonly traceDir: string | undefined;
+  private readonly traceSecrets: readonly string[] | undefined;
 
   constructor(opts: TaskEngineOptions) {
     this.model = opts.model;
@@ -143,6 +167,9 @@ export class TaskEngine {
     this.memoryLimit = opts.memoryLimit;
     this.skillStore = opts.skillStore;
     this.skillLimit = opts.skillLimit;
+    this.trace = opts.trace;
+    this.traceDir = opts.traceDir;
+    this.traceSecrets = opts.traceSecrets;
   }
 
   /** Run one task end to end with the execution controls. */
@@ -154,20 +181,46 @@ export class TaskEngine {
     const failureBreaker = opts.failureBreakerLimit ?? 3;
     const deadline = started + maxTimeMs;
 
+    // Subtask 10: one trace per task (injected, or auto-created when traceDir set).
+    const trace: TaskTrace | undefined =
+      this.trace ??
+      (this.traceDir
+        ? new TaskTrace({ traceDir: this.traceDir, secrets: this.traceSecrets ?? [] })
+        : undefined);
+
     // 1. Optional planning (task_understand + task_decompose) — real model.
     let understanding: TaskUnderstanding | undefined;
     let plan: TaskPlan | undefined;
     if (opts.plan) {
       if (!this.planner) {
+        trace?.start(taskText, { plan: true, maxSteps, maxTimeMs });
+        trace?.finish("blocked_unconfigured", "UNKNOWN", false, { summary: "planning requested but no planner was configured" });
         return this.blockedResult(taskText, started, "planning requested but no planner was configured");
       }
       plan = await this.planner.plan(taskText);
       understanding = plan.understanding;
       this.logger?.info("task planned", { steps: plan.steps.length, goal: understanding.goal });
     }
+    trace?.start(taskText, { plan: opts.plan, maxSteps, maxTimeMs, highRiskTools: opts.highRiskTools });
+    if (trace && plan) {
+      trace.plan({
+        goal: understanding?.goal,
+        completionCriteria: understanding?.completionCriteria,
+        steps: plan.steps.map((st) => ({
+          index: st.index,
+          tool: st.tool,
+          args: st.args,
+          intent: st.intent,
+          highRisk: st.highRisk,
+        })),
+      });
+    }
 
     // Honesty gate: no model config => no run, no fabricated result.
     if (!(await this.model.configured())) {
+      trace?.finish("blocked_unconfigured", "UNKNOWN", false, {
+        summary: "model provider has no API key configured; the task was not executed and no result was fabricated",
+      });
       return this.blockedResult(
         taskText,
         started,
@@ -311,20 +364,56 @@ export class TaskEngine {
 
     // Record real executions + honest failures as the run flows.
     const startedArgs = new Map<string, Record<string, unknown>>();
+    // Subtask 10: record real executions + honest failures into the trace as
+    // the run flows. The trace is pure observation — it does not influence the
+    // guards, the model, or the phone.
     const unsubscribe = agent.subscribe((event: AgentEvent) => {
       if (event.type === "tool_execution_start") {
         startedArgs.set(event.toolCallId, (event.args ?? {}) as Record<string, unknown>);
       }
       if (event.type === "tool_execution_end") {
         run.executed += 1;
-        run.consecutiveFailures = event.isError ? run.consecutiveFailures + 1 : 0;
+        const isError = event.isError === true;
+        run.consecutiveFailures = isError ? run.consecutiveFailures + 1 : 0;
+        const resultText = extractToolText(event.result);
+        const args = startedArgs.get(event.toolCallId) ?? {};
         run.steps.push({
           tool: event.toolName,
-          args: startedArgs.get(event.toolCallId) ?? {},
-          ok: !event.isError,
-          result: extractToolText(event.result),
+          args,
+          ok: !isError,
+          result: resultText,
           index: run.executed,
         });
+        if (trace) {
+          // One trace step per tool call (unique stepId per attempt).
+          const { stepId } = trace.startStep(event.toolName, run.executed);
+          trace.toolCall(stepId, event.toolName, args, run.executed);
+          const errText = isError ? resultText || "tool returned an error" : undefined;
+          const res = trace.toolResult(stepId, event.toolName, !isError, {
+            attempt: run.executed,
+            bridgeTaskId: bridgeTaskIdFromText(resultText),
+            resultText: truncate(resultText, 2000),
+            error: errText,
+            isScreenshot: /phone_get_screen/i.test(event.toolName),
+          });
+          // 关键截图: link the capture to this task + step (phone-side path/bytes).
+          const shot = screenshotFromResult(resultText);
+          if (shot) {
+            trace.screenshot(stepId, { tool: event.toolName, bridgeTaskId: res.bridgeTaskId, ...shot });
+          }
+          // Retry / repeat observation within the same run.
+          const sigNow = sig(event.toolName, args);
+          if (sigNow === run.lastSig && run.sameCount > 1) {
+            trace.retry(stepId, event.toolName, "repeat", run.sameCount);
+          }
+          // Close the step so a failure can be located to this module + step.
+          trace.endStep(stepId, !isError, {
+            attempt: run.executed,
+            tool: event.toolName,
+            bridgeTaskId: res.bridgeTaskId,
+            error: errText,
+          });
+        }
       }
     });
 
@@ -363,6 +452,22 @@ export class TaskEngine {
     );
     const success = run.stopReason === "completed" && verdict === "ACHIEVED";
 
+    // Subtask 10: record a task-level error (model/guard) into the trace before
+    // closing it, so the trace answers which module failed even when no tool call failed.
+    if (trace && !success) {
+      const guardMsg = guardErrorMessage(run.stopReason, run.modelError);
+      if (guardMsg) {
+        trace.error(guardModule(run.stopReason), guardMsg, { detail: String(run.stopReason) });
+      }
+    }
+    // Subtask 10: close the trace (final result) and expose the failure location.
+    if (trace) {
+      trace.finish(run.stopReason, verdict, success, {
+        summary: text,
+        durationMs: Date.now() - started,
+      });
+    }
+
     const result: TaskExecutionResult = {
       taskText,
       understanding,
@@ -377,6 +482,8 @@ export class TaskEngine {
       durationMs: Date.now() - started,
       ...(injectedSkills.length > 0 ? { injectedSkills } : {}),
       error: run.modelError || undefined,
+      ...(trace ? { taskId: trace.taskId, traceFile: trace.filePath() ?? undefined } : {}),
+      ...(trace ? { failure: trace.failure() } : {}),
     };
 
     // Subtask 08: persist a session-category memory of this task outcome.
@@ -538,4 +645,88 @@ function extractToolText(result: unknown): string {
     .filter((c) => c.type === "text")
     .map((c) => c.text ?? "")
     .join("\n");
+}
+
+// Map a stop reason to the module that should own a task-level error record.
+function guardModule(stopReason: TaskStopReason): "model" | "agent-control" | "phone-action" {
+  switch (stopReason) {
+    case "model_error":
+    case "blocked_unconfigured":
+      return "model";
+    case "failure_circuit":
+      return "phone-action";
+    case "step_limit":
+    case "time_limit":
+    case "loop_detected":
+    case "authorization_denied":
+    case "aborted":
+    default:
+      return "agent-control";
+  }
+}
+
+// A human-readable message for a task-level guard/model stop, or undefined.
+function guardErrorMessage(stopReason: TaskStopReason, modelError: string): string | undefined {
+  switch (stopReason) {
+    case "model_error":
+      return modelError || "model call failed";
+    case "blocked_unconfigured":
+      return "model provider not configured; task not executed";
+    case "step_limit":
+      return "step cap reached before the task completed";
+    case "time_limit":
+      return "wall-clock deadline exceeded";
+    case "loop_detected":
+      return "identical tool call repeated (loop detected)";
+    case "failure_circuit":
+      return "consecutive tool failures tripped the breaker";
+    case "authorization_denied":
+      return "high-risk tool authorization was denied";
+    case "aborted":
+      return "run was aborted";
+    case "completed":
+    default:
+      return undefined;
+  }
+}
+
+// ---- subtask 10 trace helpers (pure parsing; no side effects) ---------------
+
+/** Extract the bridge (phone) taskId from an MCP tool result's JSON text. */
+function bridgeTaskIdFromText(resultText: string): string | undefined {
+  const t = (resultText ?? "").match(/"taskId"\s*:\s*"([0-9a-f-]{36})"/i);
+  return t ? t[1] : undefined;
+}
+
+/** Bound a free-text field so one trace line cannot bloat the trace file. */
+function truncate(text: string, max: number): string {
+  const t = text ?? "";
+  return t.length > max ? t.slice(0, max) + "..." : t;
+}
+
+/**
+ * Pull screenshot evidence (path / size / verified) out of a
+ * phone_get_screen result text so the trace can link key screenshots to a
+ * specific task + step (subtask book: 关键截图关联到任务和步骤).
+ */
+function screenshotFromResult(resultText: string):
+  | { path?: string; sizeBytes?: number | null; verified?: boolean }
+  | undefined {
+  let data: unknown;
+  try {
+    data = JSON.parse(resultText ?? "");
+  } catch {
+    return undefined;
+  }
+  if (!data || typeof data !== "object") return undefined;
+  const rec = data as Record<string, unknown>;
+  const ok = rec.ok === true;
+  const d = (rec.data ?? {}) as Record<string, unknown>;
+  const p = d.path;
+  if (!ok || (typeof p !== "string" && !("sizeBytes" in d))) return undefined;
+  return {
+    path: typeof p === "string" ? p : undefined,
+    sizeBytes: typeof d.sizeBytes === "number" ? d.sizeBytes : null,
+    verified: typeof d.verified === "boolean" ? d.verified : undefined,
+  };
 }

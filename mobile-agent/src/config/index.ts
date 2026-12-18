@@ -38,6 +38,8 @@ export interface MobileAgentConfig {
   dataDir: string;
   /** Directory where log files are written. */
   logDir: string;
+  /** Directory where per-task JSONL traces are written (subtask 10); default <logDir>/traces. */
+  traceDir: string;
   /** Explicit path to the Memory SQLite database (subtask 08); default <dataDir>/memory/memory.db. */
   memoryDb: string | undefined;
   /** Directory holding the Markdown skill files (subtask 09); default <projectRoot>/skills. */
@@ -97,6 +99,7 @@ export function loadConfig(env: Record<string, string> = loadDotEnv()): MobileAg
     modelApiKey: resolve("MA_MODEL_API_KEY", env) ?? undefined,
     dataDir: path.join(projectRoot, "data"),
     logDir: path.join(projectRoot, "logs"),
+    traceDir: resolve("MA_TRACE_DIR", env, path.join(projectRoot, "logs", "traces")) as string,
     memoryDb: resolve("MA_MEMORY_DB", env) ?? undefined,
     skillsDir: resolve("MA_SKILLS_DIR", env) ?? undefined,
   };

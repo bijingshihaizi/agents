@@ -1,7 +1,7 @@
 /**
  * Mobile Agent entry point — subtask 06 phase.
  *
- * Wires configuration + logging (subtask 01) and exposes the Phone Bridge
+ * Wires configuration + logging (subtask 01), tracing (subtask 10) and exposes the Phone Bridge
  * HTTP service (subtasks 02/04) plus the Phone MCP server (subtask 05): the
  * ten phone_* tools that forward to the bridge and await real device results.
  *
@@ -68,6 +68,17 @@ export type {
   TaskExecutionOptions,
   TaskEngineOptions,
 } from "./agent/executor.js";
+
+// Subtask 10: task tracing + unified error classification.
+export { TaskTrace, classifyError, AgentErrorCodes, ERROR_CODE_DEFS } from "./trace/index.js";
+export type {
+  ClassifiedError,
+  ErrorModule,
+  AgentErrorCode,
+  TraceEvent,
+  TaskTraceView,
+  TaskTraceOptions,
+} from "./trace/index.js";
 
 // Subtask 09: Skills system (Markdown) — bounded, relevance-ranked, advisory
 // skill injection; never bypasses the MCP phone tools or the authorization gate.
