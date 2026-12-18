@@ -57,7 +57,14 @@ ode --check` 通过；**实机回归 V4#1~#5 全部 PASS（2026-12-17 10:02–10
   - `scripts/dev-task.ts` 默认开追踪（写 `logs/traces/`，MA_TRACE_DIR 可配），输出 trace 文件 + 失败定位行；`scripts/dev-trace-faults.ts` 代码层故障模拟（faux 模型 + 脚本执行器，7 场景，非实机）
   - 新增 31 项单测（tests/trace-errors 16 + tests/trace-task-trace 11 + tests/trace-engine 4），全量回归 **216/216 PASS**；`trace:faults` 7/7 场景定位符合期望
   - 交付物：`docs/10-task-tracing.md`（任务追踪文档 + 错误码表 + 还原方法 + 测试证据）；`package.json` 0.9.0 → 0.10.0；脚本 +`test:trace` / `trace:faults`；`.env.example` +`MA_TRACE_DIR`
-  - **诚实边界**：本子任务的故障模拟为**代码层**（无网络无手机）；实机故障回归归 **PENDING DEVICE TEST**，不虚报完成
+  - **实机回归（2026-12-18 15:20–15:23 +08 / 07:20–07:23 UTC，手机 sea-al00 在线 + 模型端点 127.0.0.1:8317 在线）**：
+    - 命令：`npm run dev:task -- --plan`（默认=打开设置）与 `npm run dev:task -- --plan --task="打开浏览器，搜索关键词 X，把结果告诉我"`
+    - 追踪落盘：两条真实任务 JSONL 各 17–18KB（`logs/traces/d4d501a9….jsonl`、`e9c62eb6….jsonl`）；其余 ~2KB 为代码层故障模拟
+    - 按 taskId 还原：`npx tsx scripts/dev-trace-replay.ts <taskId>` 离线重建两条任务（任务文本/计划/每步 stepId+bridgeTaskId/错误/重试/判定/失败定位），退出码 0
+    - 失败定位：两条均 `action_unavailable @ phone-action`（launch_app 的 launch_unavailable，VERIFY#17 已知设备能力）定位到具体 stepId；任务收尾 `model_error`（Agnes 429 免费层限流）如实记为 model 模块 error.record
+    - 脱敏核验：51 字符 `AGNES_API_KEY` 在两份 JSONL 中均不存在（key_leak=false），trace 脱敏生效
+    - 定案：**验收标准①②在真实任务上 PASS**（按 taskId 还原完整过程 + 定位失败到模块/步骤）；launch_unavailable 与 429 为设备/模型侧真实事实，已如实分类，非追踪缺陷
+  - **诚实边界**：故障模拟为代码层（无网络无手机）；实机回归已于 2026-12-18 回填 PASS
   - 修复（顺带）：TaskTrace 深脱敏 bug（嵌套 errorClassified.detail 未脱敏 → 改 deepMask 递归脱敏，单测断言文件内不出现配置 secret）
 - 未完成：子任务 11 ~ 12
 - **已完成：子任务 06（Pi Core 集成）— 代码交付 2026-12-17**
@@ -654,7 +661,7 @@ pm run test:phone-actions` 做端到端回归（02/03 已有实机记录，04 �
 
 ## 下一项允许执行的任务
 - **子任务 11：安全与授权机制**（需用户明确下达指令后开始；前置 10 已交付）
-- （子任务 10 已交付代码 + 31/31 新增单测 + 全量 216/216 回归 PASS + `trace:faults` 代码层故障模拟 7/7 PASS；交付物 docs/10-task-tracing.md；**遗留（非阻塞）：实机故障回归（设备离线/控件未找到等真实场景）待手机在线时验证，归 PENDING DEVICE TEST**）
+- （子任务 10 已交付代码 + 31/31 新增单测 + 全量 216/216 回归 PASS + `trace:faults` 代码层故障模拟 7/7 PASS；交付物 docs/10-task-tracing.md；**实机回归已回填 PASS（2026-12-18 15:20–15:23，手机在线：两条真实任务追踪落盘、按 taskId 还原、失败定位到 模块/步骤、AGNES_API_KEY 未泄漏）；launch_unavailable/429 为设备/模型侧真实事实，已如实分类**）
 - （子任务 09 已交付代码 + 26/26 新增单测 + 全量 182/182 回归 PASS + skills:demo 实跑通过；纯代码/结构层 PASS；**V9#2 已于 06:07 实机闭环 PASS**（--plan+--skills+设备在线，3/3 succeeded，ACHIEVED，injected skills: 行证明注入）；验证期间发现并修复子任务 07 规划器裸数组缺陷（+3 回归单测，全量 185/185 PASS）；**子任务 09 实机验收全部闭环，无遗留 PENDING**）
 - （提示：`npm run <script> --key=value` 中 `--key=value` 被 npm 吞为自身配置，须写 `npm run <script> -- --key=value` 才能传给脚本；直接 `npx tsx scripts/<file>.ts` 则无需 `--`）
 - （子任务 07 已交付代码 + 117/117 单测 + 实机 V7#1/V7#3 PASS、V7#2 多步骤执行 PASS；**遗留：V7#2 达成度判定待 Agnes 429 恢复后重跑 `npm run dev:task -- --task="打开浏览器，搜索关键词 X，把结果告诉我" --plan` 闭环，非阻塞项**）
