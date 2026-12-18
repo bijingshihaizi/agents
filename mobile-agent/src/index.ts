@@ -51,6 +51,24 @@ export type { McpPhoneTools, McpPhoneToolsOptions, McpClientLike } from "./agent
 export { buildAgentSystemPrompt } from "./agent/system-prompt.js";
 export type { BuildSystemPromptOptions } from "./agent/system-prompt.js";
 
+// Subtask 07: Task planning + execution engine.
+export { TaskPlanner, parseJsonObject, READ_ONLY_TOOLS, SIDE_EFFECT_TOOLS } from "./agent/planner.js";
+export type {
+  TaskPlannerOptions,
+  TaskUnderstanding,
+  TaskPlan,
+  TaskPlanStep,
+} from "./agent/planner.js";
+export { TaskEngine, parseVerdict } from "./agent/executor.js";
+export type {
+  TaskStopReason,
+  TaskVerdict,
+  ExecutedStep,
+  TaskExecutionResult,
+  TaskExecutionOptions,
+  TaskEngineOptions,
+} from "./agent/executor.js";
+
 export function createAppLogger(): Logger {
   return createLogger("mobile-agent", {
     level: (process.env.MA_LOG_LEVEL as "debug" | "info" | "warn" | "error" | undefined) ?? "info",
@@ -116,4 +134,5 @@ if (isDirectRun) {
     process.exit(1);
   });
 }
+
 

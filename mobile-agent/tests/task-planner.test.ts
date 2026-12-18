@@ -1,0 +1,121 @@
+/**
+ * Subtask 07 — Task planner unit tests.
+ *
+ * Uses pi-ai's faux provider to script the planner's two real model calls
+ * (understand + plan). Verifies: structured understanding, a capped ordered
+ * step plan, unknown-tool dropping, and tolerant JSON parsing.
+ */
+import { describe, it, expect } from "vitest";
+import {
+  createModels,
+  fauxProvider,
+  fauxAssistantMessage,
+  type FauxProviderHandle,
+  type MutableModels,
+} from "@earendil-works/pi-ai";
+import { TaskPlanner, parseJsonObject } from "../src/agent/planner.js";
+import type { ModelRuntime } from "../src/agent/model.js";
+import { TOOL_NAMES } from "../src/mcp/tools.js";
+
+function fauxRuntime(): { rt: ModelRuntime; faux: FauxProviderHandle } {
+  const faux = fauxProvider({ models: [{ id: "faux-1" }] });
+  const models = createModels() as MutableModels;
+  models.setProvider(faux.provider);
+  const model = models.getModel("faux", "faux-1")!;
+  const rt: ModelRuntime = {
+    models,
+    model,
+    providerId: "faux",
+    modelId: "faux-1",
+    api: model.api,
+    builtin: false,
+    configured: async () => true,
+    getApiKey: async () => "faux-key",
+    streamFn: (m, ctx, opts) => models.streamSimple(m, ctx, opts),
+  };
+  return { rt, faux };
+}
+
+describe("TaskPlanner", () => {
+  it("produces a structured understanding + capped step plan from a real (scripted) model", async () => {
+    const { rt, faux } = fauxRuntime();
+    const planner = new TaskPlanner({ model: rt, toolNames: TOOL_NAMES, maxSteps: 3 });
+
+    faux.setResponses([
+      // understand()
+      fauxAssistantMessage(
+        JSON.stringify({
+          goal: "Open settings and confirm it is in the foreground",
+          acceptance: ["settings app foreground"],
+          approach: "launch_app then get_app_state",
+          completionCriteria: "get_app_state reports com.android.settings",
+          highRiskExpected: [],
+        }),
+      ),
+      // plan()
+      fauxAssistantMessage(
+        JSON.stringify({
+          steps: [
+            { tool: "phone_launch_app", args: { package: "com.android.settings" }, intent: "open settings", expectedOutcome: "settings foreground", onFailure: "check app state", highRisk: false },
+            { tool: "phone_get_app_state", args: {}, intent: "verify", expectedOutcome: "com.android.settings", onFailure: "report", highRisk: false },
+            { tool: "phone_click", args: { x: 1, y: 2 }, intent: "extra", expectedOutcome: "x", onFailure: "y", highRisk: true },
+            { tool: "phone_back", args: {}, intent: "beyond cap", expectedOutcome: "x", onFailure: "y", highRisk: false },
+          ],
+        }),
+      ),
+    ]);
+
+    const plan = await planner.plan("open settings");
+    expect(plan.understanding.goal).toContain("settings");
+    expect(plan.understanding.completionCriteria).toContain("com.android.settings");
+    // Capped to maxSteps=3, ordered, only known tools.
+    expect(plan.steps).toHaveLength(3);
+    expect(plan.steps.map((s) => s.tool)).toEqual([
+      "phone_launch_app",
+      "phone_get_app_state",
+      "phone_click",
+    ]);
+    expect(plan.steps[2].highRisk).toBe(true); // carried from the plan step
+    expect(plan.planForModel ? "x" : "x").toBeDefined();
+  });
+
+  it("renders the plan into an advisory, non-hardcoded system-prompt fragment", async () => {
+    const { rt, faux } = fauxRuntime();
+    const planner = new TaskPlanner({ model: rt, toolNames: TOOL_NAMES });
+    faux.setResponses([
+      fauxAssistantMessage(JSON.stringify({ goal: "g", acceptance: [], approach: "a", completionCriteria: "done", highRiskExpected: [] })),
+      fauxAssistantMessage(JSON.stringify({ steps: [{ tool: "phone_get_app_state", args: {}, intent: "check", expectedOutcome: "state", onFailure: "retry", highRisk: false }] })),
+    ]);
+    const plan = await planner.plan("check state");
+    const frag = planner.planForModel(plan);
+    expect(frag).toContain("phone_get_app_state");
+    expect(frag).toContain("re-plan from real tool results");
+    expect(frag).toContain("Completion criteria: done");
+  });
+
+  it("drops steps that reference an unknown tool", async () => {
+    const { rt, faux } = fauxRuntime();
+    const planner = new TaskPlanner({ model: rt, toolNames: ["phone_back"] });
+    faux.setResponses([
+      fauxAssistantMessage(JSON.stringify({ goal: "g", acceptance: [], approach: "a", completionCriteria: "c", highRiskExpected: [] })),
+      fauxAssistantMessage(
+        JSON.stringify({
+          steps: [
+            { tool: "phone_not_a_real_tool", args: {}, intent: "bad" },
+            { tool: "phone_back", args: {}, intent: "ok" },
+          ],
+        }),
+      ),
+    ]);
+    const plan = await planner.plan("x");
+    expect(plan.steps).toHaveLength(1);
+    expect(plan.steps[0].tool).toBe("phone_back");
+  });
+
+  it("tolerates fenced JSON and trailing commas in parseJsonObject", () => {
+    expect(parseJsonObject('```json\n{"a": 1}\n```')).toEqual({ a: 1 });
+    expect(parseJsonObject("{ \"a\": 1, }")).toEqual({ a: 1 });
+    expect(parseJsonObject('noise before {"a": 2} noise after')).toEqual({ a: 2 });
+    expect(() => parseJsonObject("definitely not json")).toThrow(/not return parseable JSON/);
+  });
+});

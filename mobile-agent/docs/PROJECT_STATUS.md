@@ -1,13 +1,13 @@
 # Mobile Agent 项目状态（PROJECT_STATUS）
 
 > 维护规则：仅依据实际代码与测试证据更新，不虚报、不删除历史。
-> 最近更新：2026-12-18（Asia/Shanghai），**子任务 06 完全收口：Pi Core 集成（src/agent/）代码 + 104/104 单测 + opt-in 真实模型测试 2/2 PASS（端点 http://127.0.0.1:8317/v1，agnes-3.0-flash，AGNES_API_KEY）+ 工具调用测试 PASS；6 项验收全部 PASS，其中 V6#2 工具调用落真实手机已 PASS（2026-12-18 `dev:agent:bridge` 实机 launch_app succeeded，用户目视确认设置页打开）**
+> 最近更新：2026-12-18（Asia/Shanghai），**子任务 07 交付：Agent 任务规划与执行引擎（任务规划模块 + 执行控制模块 + 结果总结）代码 + 13/13 单测 + opt-in 真实模型测试 1/1 PASS（结构层，设备离线时如实 device_offline / NOT_ACHIEVED）+ 117/117 全量回归 PASS；实机 3 个多步骤任务 = PENDING DEVICE TEST（手机未连）**：Pi Core 集成（src/agent/）代码 + 104/104 单测 + opt-in 真实模型测试 2/2 PASS（端点 http://127.0.0.1:8317/v1，agnes-3.0-flash，AGNES_API_KEY）+ 工具调用测试 PASS；6 项验收全部 PASS，其中 V6#2 工具调用落真实手机已 PASS（2026-12-18 `dev:agent:bridge` 实机 launch_app succeeded，用户目视确认设置页打开）**
 > 历史：子任务 06 完成 + 模型端点配置实跑通过（2026-12-17）—— 详见 docs/06-pi-core-integration.md
 > 历史：子任务 05 完成：MCP Server（10 工具 + stdio 服务）代码 + 89/89 单测 + 实机 10/10 工具全部 PASS（V5#1~#10）
 > 历史：子任务 04 收口 代码 + 78/78 单测 + 实机回归 V4#1~#5 全部 PASS（2026-12-17 10:02 echo / reconnect:check / cancel:check 三轮铁证）
 
 ## 当前项目版本
-- `mobile-agent@0.6.0`（package.json；0.1.0 → 0.2.0 → 0.3.0 → 0.4.0 → 0.5.0 → 0.6.0 对应子任务 01/02/03/04/05/06 交付）
+- `mobile-agent@0.7.0`（package.json；0.1.0 → 0.2.0 → 0.3.0 → 0.4.0 → 0.5.0 → 0.6.0 → 0.7.0 对应子任务 01/02/03/04/05/06/07 交付）
 
 ## 任务完成度
 - **已完成：子任务 01（项目骨架与依赖验证）**
@@ -30,7 +30,7 @@ ode --check` 通过；**实机回归 V4#1~#5 全部 PASS（2026-12-17 10:02–10
   - 设备离线 → `device_offline` 明确错误；工具调用日志（created/terminal，token 脱敏）
   - `scripts/run-mcp-stdio.ts`（stdio MCP 服务，同进程挂 Bridge）+ `scripts/dev-mcp.ts`（实机逐工具验收）
   - 全部 PC 侧自动化测试 89/89 PASS；MCP 协议链路（initialize/tools/list）实探通过；**实机 V5#1~#9 已 PASS（2026-12-17 round-4 10/10），V5#10 日志机制 PASS（logs/dev-mcp.log），全量实机日志记录待下次实机跑**
-- 未完成：子任务 07 ~ 12
+- 未完成：子任务 08 ~ 12
 - **已完成：子任务 06（Pi Core 集成）— 代码交付 2026-12-17**
   - `src/agent/`：`model.ts`（模型运行时：内置 catalog / 自定义 OpenAI 兼容 provider，复用 pi-ai，不重造协议适配器）、`mcp-tools.ts`（真 MCP Client 桥到 Pi AgentTool）、`system-prompt.ts`（Agent 系统提示，不写死手机步骤）、`index.ts`（`MobileAgent` 门面：工具识别 + 对话循环 + 连续对话 + 诚实 BLOCKED）
   - 全部 PC 侧自动化测试 104/104 PASS；工具调用测试（真 MCP 协议）PASS；**真实模型调用 PASS（端点 127.0.0.1:8317/v1 实跑）+ 实机工具调用落真实手机 PASS（2026-12-18 `dev:agent:bridge` launch_app succeeded）** —— 子任务 06 全闭环
@@ -444,9 +444,28 @@ pm run assign:task` 与
   
 pm run test:phone-actions` 做端到端回归（02/03 已有实机记录，04 属增量回归）。
 
+
+
+
+## 已完成：子任务 07（Agent 任务规划与执行引擎）— 代码交付 2026-12-18
+- **任务规划模块** `src/agent/planner.ts`：`TaskPlanner.understand()`（任务理解）+ `plan()`（任务拆解为**有上限的有序步骤计划**）+ `planForModel()`（渲染成咨询性 system-prompt 片段，**不写死手机配方**）；`READ_ONLY_TOOLS`/`SIDE_EFFECT_TOOLS` 静态风险基线。规划=真实模型 `Models.completeSimple`（非 canned）。
+- **执行控制模块** `src/agent/executor.ts`：`TaskEngine.execute()` 包裹 Pi Core Agent 循环，三重护栏——proactive `beforeToolCall`（步数上限 `step_limit` / 同参重复 `loop_detected` / 失败熔断 `failure_circuit` / 高风险授权 `authorization_denied`）+ reactive `finishTurn`（turn 间守卫回退）+ deadline `agent.abort()`（`time_limit`，干净终止在途长调用）；`toolExecution:"sequential"`（单手机单线程，步数上限确定性生效）。
+- **结果总结** `TaskEngine.summarize()` + `parseVerdict()`：真实模型总结 + **保守判定** `ACHIEVED/NOT_ACHIEVED/UNKNOWN`（绝不伪造成功；`success` 仅当 `completed` 且判定 `ACHIEVED`）；模型不可用退回确定性诚实摘要（`summarySource:"fallback"`，判定 `UNKNOWN`）。
+- **实机验收入口** `scripts/dev-task.ts`（退出码 0/1/3）；`package.json` +`dev:task`/`test:task`，0.6.0 → 0.7.0。
+- **测试**：`tests/task-planner.test.ts`(4) + `tests/task-executor.test.ts`(9) + opt-in `tests/task-real-model.test.ts`(1, `MA_TASK_REAL_TEST=1`) = 13 项；全量回归 **117/117 PASS**（06 的 104 + 07 新增 13）。
+- **真实模型实跑（结构层，手机离线）**：`dev-task --plan` 真实模型出 1 步计划 → `get_app_state` 经真 MCP 落到桥接 → 如实 `device_offline` → 模型总结 `VERDICT: NOT_ACHIEVED`（退出码 1，**未伪造成功**）；`tests/task-real-model.test.ts` 1/1 PASS（17.3s）。
+- **实机 3 个多步骤任务 = PENDING DEVICE TEST（V7#1~#3，见 docs/07 §6）**：需手机 `phone-runtime/bridge.js` 在线（2026-12-18 探针 `registered=false/online=false`，手机未连）。
+- 子任务 06 的 `MobileAgent` 对话循环**未改动**；07 为并行扩展（planner/executor），共用 `ModelRuntime`/`McpPhoneTools`/MCP 契约。交付物 `docs/07-task-planning-engine.md`。
+
+## 待实机验证项目（子任务 07，PENDING DEVICE TEST，见 docs/07-task-planning-engine.md §6）
+| 编号 | 任务 | 状态 |
+|------|------|------|
+| V7#1 | `dev-task --task="打开设置应用并确认在前台" --plan --approve` | PENDING DEVICE TEST（手机在线时转 PASS） |
+| V7#2 | `dev-task --task="打开浏览器，搜索关键词 X，把结果告诉我" --plan` | PENDING DEVICE TEST |
+| V7#3 | `dev-task --task="连续多步：点 A、等 B、返回、再确认" --plan`（护栏不被误触发则收敛；重复失败则 `failure_circuit`/`loop_detected` 如实终止） | PENDING DEVICE TEST |
+
+> 子任务 07 代码/单测/真实模型结构层全部 PASS；「3 个真实多步骤手机操作任务」的**实机执行**依赖手机在线，当前未连，如实标记 PENDING DEVICE TEST，不虚报完成。
+
 ## 下一项允许执行的任务
-- **子任务 07：Agent 任务规划与执行引擎**（需用户明确下达指令后开始；本阶段已停止）
-- （前置：模型端点已由用户配置为 `http://127.0.0.1:8317/v1`（`agnes-3.0-flash`，`AGNES_API_KEY`），子任务 06 真实模型调用已 PASS；子任务 07 任务规划/执行引擎可直接在该端点上开发并实测）
-
-
-
+- **子任务 08：Memory 记忆系统**（需用户明确下达指令后开始；本阶段已停止；前置 07 已交付）
+- （子任务 07 已交付代码 + 117/117 单测 + 真实模型结构层实跑；实机 V7#1~#3 待手机在线执行后转 PASS）
