@@ -35,7 +35,7 @@ describe("loadDotEnv", () => {
 describe("config defaults (no hardcoding)", () => {
   const maKeys = [
     "MA_BRIDGE_HOST", "MA_BRIDGE_PORT", "MA_TASK_TIMEOUT_MS", "MA_DEVICE_OFFLINE_MS",
-    "MA_DEVICE_ID", "MA_ACCESS_TOKEN", "MA_MODEL_PROVIDER", "MA_MODEL_ID", "MA_MODEL_BASE_URL",
+    "MA_DEVICE_ID", "MA_ACCESS_TOKEN", "MA_MODEL_PROVIDER", "MA_MODEL_ID", "MA_MODEL_BASE_URL", "MA_MODEL_API_KEY", "AGNES_API_KEY",
   ];
   const saved: Record<string, string | undefined> = {};
   beforeAll(() => {
@@ -50,7 +50,7 @@ describe("config defaults (no hardcoding)", () => {
 
   it("applies documented defaults when no env is set", async () => {
     const { loadConfig } = await import("../src/config/index.js");
-    const c = loadConfig();
+    const c = loadConfig({})  // empty env => pure documented defaults (project .env intentionally excluded);
     expect(c.bridgeHost).toBe("0.0.0.0");
     expect(c.bridgePort).toBe(8130);
     expect(c.taskTimeoutMs).toBe(30000);
@@ -67,7 +67,7 @@ describe("config defaults (no hardcoding)", () => {
     process.env.MA_TASK_TIMEOUT_MS = "5000";
     process.env.MA_DEVICE_OFFLINE_MS = "15000";
     const { loadConfig } = await import("../src/config/index.js");
-    const c = loadConfig();
+    const c = loadConfig({})  // empty env => pure documented defaults (project .env intentionally excluded);
     expect(c.bridgeHost).toBe("192.168.5.4");
     expect(c.bridgePort).toBe(9000);
     expect(c.taskTimeoutMs).toBe(5000);

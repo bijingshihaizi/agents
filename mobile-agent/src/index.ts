@@ -1,11 +1,11 @@
 /**
- * Mobile Agent entry point — subtask 05 phase.
+ * Mobile Agent entry point — subtask 06 phase.
  *
  * Wires configuration + logging (subtask 01) and exposes the Phone Bridge
  * HTTP service (subtasks 02/04) plus the Phone MCP server (subtask 05): the
  * ten phone_* tools that forward to the bridge and await real device results.
  *
- * The Agent core (Pi Core) is integrated in subtask 06; Memory/Skills/Security
+ * The Agent core (Pi Core) is now integrated in subtask 06 (src/agent/); Memory/Skills/Security
  * remain placeholders for subtasks 08/09/11.
  */
 import { config } from "./config/index.js";
@@ -40,6 +40,16 @@ export type { DeviceRecord, MarkStartedResult, CancelResult, ResultOutcome } fro
 
 // Subtask 05: Phone MCP server (tools + executor + stdio runner).
 export * from "./mcp/index.js";
+
+// Subtask 06: Agent Core (Pi Core) — model runtime + MCP phone tools + Agent loop.
+export { MobileAgent } from "./agent/index.js";
+export type { MobileAgentOptions, AgentTurn } from "./agent/index.js";
+export { createModelRuntime, isBuiltinProviderId } from "./agent/model.js";
+export type { ModelRuntime } from "./agent/model.js";
+export { connectMcpPhoneTools } from "./agent/mcp-tools.js";
+export type { McpPhoneTools, McpPhoneToolsOptions, McpClientLike } from "./agent/mcp-tools.js";
+export { buildAgentSystemPrompt } from "./agent/system-prompt.js";
+export type { BuildSystemPromptOptions } from "./agent/system-prompt.js";
 
 export function createAppLogger(): Logger {
   return createLogger("mobile-agent", {
@@ -106,3 +116,4 @@ if (isDirectRun) {
     process.exit(1);
   });
 }
+

@@ -1,11 +1,13 @@
 # Mobile Agent 项目状态（PROJECT_STATUS）
 
 > 维护规则：仅依据实际代码与测试证据更新，不虚报、不删除历史。
-> 最近更新：2026-12-17（Asia/Shanghai），**子任务 05 完成：MCP Server（10 工具 + stdio 服务）代码 + 89/89 单测 + 实机 10/10 工具全部 PASS；V5#1~#10 全部 PASS（round-4 工具动作 10/10，round-5 工具调用日志 10+10 条全量落盘 logs/dev-mcp.log 并按 taskId 核验一一对应、全 succeeded）**
+> 最近更新：2026-12-18（Asia/Shanghai），**子任务 06 完全收口：Pi Core 集成（src/agent/）代码 + 104/104 单测 + opt-in 真实模型测试 2/2 PASS（端点 http://127.0.0.1:8317/v1，agnes-3.0-flash，AGNES_API_KEY）+ 工具调用测试 PASS；6 项验收全部 PASS，其中 V6#2 工具调用落真实手机已 PASS（2026-12-18 `dev:agent:bridge` 实机 launch_app succeeded，用户目视确认设置页打开）**
+> 历史：子任务 06 完成 + 模型端点配置实跑通过（2026-12-17）—— 详见 docs/06-pi-core-integration.md
+> 历史：子任务 05 完成：MCP Server（10 工具 + stdio 服务）代码 + 89/89 单测 + 实机 10/10 工具全部 PASS（V5#1~#10）
 > 历史：子任务 04 收口 代码 + 78/78 单测 + 实机回归 V4#1~#5 全部 PASS（2026-12-17 10:02 echo / reconnect:check / cancel:check 三轮铁证）
 
 ## 当前项目版本
-- `mobile-agent@0.5.0`（package.json；0.1.0 → 0.2.0 → 0.3.0 → 0.4.0 → 0.5.0 对应子任务 01/02/03/04/05 交付）
+- `mobile-agent@0.6.0`（package.json；0.1.0 → 0.2.0 → 0.3.0 → 0.4.0 → 0.5.0 → 0.6.0 对应子任务 01/02/03/04/05/06 交付）
 
 ## 任务完成度
 - **已完成：子任务 01（项目骨架与依赖验证）**
@@ -18,7 +20,8 @@
   - 取消（pending/assigned 立即；running 软取消 + force）
   - 不确定态：设备离线时保留 in-flight + `uncertain=true`，不武断判成败
   - 手机侧 bridge.js 升级：`/started` 确认 + 结果缓存（磁盘/内存双模式，防御式探测 files API）+ 重投时绝不重复执行副作用
-  - 全部 PC 侧自动化测试 78/78 PASS；手机端 bridge.js `node --check` 通过；**实机回归 V4#1~#5 全部 PASS（2026-12-17 10:02–10:xx 三轮：echo / reconnect:check / cancel:check，详见 docs/04-phone-bridge-protocol.md §7 与下方实机记录）**
+  - 全部 PC 侧自动化测试 78/78 PASS；手机端 bridge.js 
+ode --check` 通过；**实机回归 V4#1~#5 全部 PASS（2026-12-17 10:02–10:xx 三轮：echo / reconnect:check / cancel:check，详见 docs/04-phone-bridge-protocol.md §7 与下方实机记录）**
 
 - **已完成：子任务 05（手机 MCP Server）— 代码交付 2026-12-17**
   - 官方 `@modelcontextprotocol/sdk@^1.32.2`（新增依赖）；`src/mcp/` 10 个 `phone_*` 工具
@@ -27,7 +30,10 @@
   - 设备离线 → `device_offline` 明确错误；工具调用日志（created/terminal，token 脱敏）
   - `scripts/run-mcp-stdio.ts`（stdio MCP 服务，同进程挂 Bridge）+ `scripts/dev-mcp.ts`（实机逐工具验收）
   - 全部 PC 侧自动化测试 89/89 PASS；MCP 协议链路（initialize/tools/list）实探通过；**实机 V5#1~#9 已 PASS（2026-12-17 round-4 10/10），V5#10 日志机制 PASS（logs/dev-mcp.log），全量实机日志记录待下次实机跑**
-- 未完成：子任务 06 ~ 12
+- 未完成：子任务 07 ~ 12
+- **已完成：子任务 06（Pi Core 集成）— 代码交付 2026-12-17**
+  - `src/agent/`：`model.ts`（模型运行时：内置 catalog / 自定义 OpenAI 兼容 provider，复用 pi-ai，不重造协议适配器）、`mcp-tools.ts`（真 MCP Client 桥到 Pi AgentTool）、`system-prompt.ts`（Agent 系统提示，不写死手机步骤）、`index.ts`（`MobileAgent` 门面：工具识别 + 对话循环 + 连续对话 + 诚实 BLOCKED）
+  - 全部 PC 侧自动化测试 104/104 PASS；工具调用测试（真 MCP 协议）PASS；**真实模型调用 PASS（端点 127.0.0.1:8317/v1 实跑）+ 实机工具调用落真实手机 PASS（2026-12-18 `dev:agent:bridge` launch_app succeeded）** —— 子任务 06 全闭环
 
 ## 验收项（子任务 04，对照子任务书 §验收标准）
 | 验收项 | 状态 | 证据 |
@@ -40,20 +46,30 @@
 | 6. 任务可以取消 | **PASS（代码）** | `tests/bridge-store.test.ts`（pending/assigned 立即 cancelled；running 软取消 + force 两路）+ `tests/bridge-server.test.ts`（`POST /cancel` 端点实测 soft/force 两种响应）+ `tests/bridge-reconnect.test.ts`（软取消把 `cancelRequested` 带在下一次 delivery 上给手机） |
 
 > 6 项验收标准在**纯 PC 代码测试**中全部 PASS。手机侧 bridge.js 的对应行为
-> （V4#1..#5）需在与真实手机连通时执行 `npm run assign:task` /
-> `npm run test:phone-actions` 做端到端回归，归 PENDING DEVICE TEST。
+> （V4#1..#5）需在与真实手机连通时执行 
+pm run assign:task` /
+> 
+pm run test:phone-actions` 做端到端回归，归 PENDING DEVICE TEST。
 
 ### 子任务 04 代码测试（全部实际执行 2026-12-16 23:55）
 | 命令 | 结果 | 退出码 |
 |------|------|--------|
-| `npx tsc -p tsconfig.json --noEmit` | 0 错误 | 0 |
-| `npm test`（全量） | **78/78 passed**（bridge-store 15 / bridge-server 15 / bridge-reconnect 3 / bridge-state-machine 7 / config 4 / logger 3 / phone-actions 31） | 0 |
-| `node --check phone-runtime/bridge.js` | 语法有效 | 0 |
-| `node --check phone-runtime/dispatcher.js` | 语法有效 | 0 |
-| `node --check phone-runtime/actions.js` | 语法有效 | 0 |
-| `npm run smoke:bridge`（含 `/started` + `/cancel` 步骤） | `SMOKE OK`，7+1 步全通（新增 6b /started+cancel 步骤） | 0 |
-| `npx tsx scripts/dev-assign-task.ts --action=echo --waitMs=300`（无设备自测） | 按设计 300ms 内设备未注册，退出码 2 | 2（预期） |
-| `npx tsx scripts/run-phone-actions.ts`（无设备自测） | 按设计 60s 内设备未注册，退出码 2 | 2（预期） |
+| 
+px tsc -p tsconfig.json --noEmit` | 0 错误 | 0 |
+| 
+pm test`（全量） | **78/78 passed**（bridge-store 15 / bridge-server 15 / bridge-reconnect 3 / bridge-state-machine 7 / config 4 / logger 3 / phone-actions 31） | 0 |
+| 
+ode --check phone-runtime/bridge.js` | 语法有效 | 0 |
+| 
+ode --check phone-runtime/dispatcher.js` | 语法有效 | 0 |
+| 
+ode --check phone-runtime/actions.js` | 语法有效 | 0 |
+| 
+pm run smoke:bridge`（含 `/started` + `/cancel` 步骤） | `SMOKE OK`，7+1 步全通（新增 6b /started+cancel 步骤） | 0 |
+| 
+px tsx scripts/dev-assign-task.ts --action=echo --waitMs=300`（无设备自测） | 按设计 300ms 内设备未注册，退出码 2 | 2（预期） |
+| 
+px tsx scripts/run-phone-actions.ts`（无设备自测） | 按设计 60s 内设备未注册，退出码 2 | 2（预期） |
 
 ### 子任务 04 实机待验证（VERIFY，详见 docs/04-phone-bridge-protocol.md §7）
 | 编号 | 调用点 | 状态 |
@@ -80,26 +96,37 @@
 
 > 10 项「要求」在**纯 PC 代码/协议测试**中全部 PASS。实机逐工具观察动作（§验收标准
 > 「通过 MCP Client 实际调用每个工具，并在真实手机上观察对应动作」）= V5#1~#10，
-> PENDING DEVICE TEST，需手机在线跑 `npm run test:mcp` 后方可转 PASS。
+> PENDING DEVICE TEST，需手机在线跑 
+pm run test:mcp` 后方可转 PASS。
 
 ### 子任务 05 代码测试（全部实际执行 2026-12-17）
 | 命令 | 结果 | 退出码 |
 |------|------|--------|
-| `npx tsc -p tsconfig.json --noEmit` | 0 错误 | 0 |
-| `npm test`（全量 9 文件） | **89/89 passed**（mcp-executor 5 / mcp-server 6 / phone-actions 31 / bridge-store 15 / bridge-server 15 / bridge-reconnect 3 / bridge-state-machine 7 / config 4 / logger 3） | 0 |
-| `npx vitest run tests/mcp-executor.test.ts tests/mcp-server.test.ts` | 11/11 passed | 0 |
-| `node_modules/tsx … scripts/run-mcp-stdio.ts`（stdio JSON-RPC 实探） | initialize + tools/list 返回 10 工具 | 0 |
-| `npm run test:mcp:readonly`（无设备自测） | 逐工具 device_offline 如实报告，退出码 2（预期） | 2（预期） |
-| `npm run test:mcp -- --timeout=120000 --uitree=100`（**实机 round-4，2026-12-17**） | **10/10 tools ok，退出码 0** | 0 |
+| 
+px tsc -p tsconfig.json --noEmit` | 0 错误 | 0 |
+| 
+pm test`（全量 9 文件） | **89/89 passed**（mcp-executor 5 / mcp-server 6 / phone-actions 31 / bridge-store 15 / bridge-server 15 / bridge-reconnect 3 / bridge-state-machine 7 / config 4 / logger 3） | 0 |
+| 
+px vitest run tests/mcp-executor.test.ts tests/mcp-server.test.ts` | 11/11 passed | 0 |
+| 
+ode_modules/tsx … scripts/run-mcp-stdio.ts`（stdio JSON-RPC 实探） | initialize + tools/list 返回 10 工具 | 0 |
+| 
+pm run test:mcp:readonly`（无设备自测） | 逐工具 device_offline 如实报告，退出码 2（预期） | 2（预期） |
+| 
+pm run test:mcp -- --timeout=120000 --uitree=100`（**实机 round-4，2026-12-17**） | **10/10 tools ok，退出码 0** | 0 |
 
 ### 子任务 05 实机验证记录（2026-12-17 16:39–16:41，手机 HUAWEI SEA-AL00 @ 192.168.5.17 ↔ 电脑 192.168.5.3:8130）
 | 轮次 | 结果 |
 |---|---|
-| 首轮 `npm run test:mcp`（bridge 默认 30s 任务超时，uitree=300） | **V5#1 PASS**（get_screenshot 真实落盘+读回，4.8s，succeeded）；V5#2 get_ui_tree 超 30s 被 bridge 判 `timeout`；其后 8 个工具因手机单线程轮询器被慢动作占满（期间无心跳 → PC 判设备离线）而未领取，MCP 执行器按 `toolTimeoutMs` 强制取消并如实报 `cancelled`（行为符合设计，未虚报成功）。总结 1/10 |
-| 次轮 `npm run test:mcp -- --timeout=90000 --uitree=150` | V5#1 再次 PASS；**V5#2~#10 全抛 `McpError -32001 Request timed out`**。根因：MCP 客户端默认 `DEFAULT_REQUEST_TIMEOUT_MSEC=60000`（@modelcontextprotocol/sdk）短于执行器预算 95s，客户端先放弃；且手机 UI 停在弹窗/跳转页不动（用户点「允许」后界面冻结），每个慢动作都到点。→ **已修**：`dev-mcp.ts` 把客户端每请求 `timeout` 设为 `taskTimeoutMs+15000`（本次 105s），并打印提示；需先把手机 UI 恢复到可操作状态再复跑 |
+| 首轮 
+pm run test:mcp`（bridge 默认 30s 任务超时，uitree=300） | **V5#1 PASS**（get_screenshot 真实落盘+读回，4.8s，succeeded）；V5#2 get_ui_tree 超 30s 被 bridge 判 `timeout`；其后 8 个工具因手机单线程轮询器被慢动作占满（期间无心跳 → PC 判设备离线）而未领取，MCP 执行器按 `toolTimeoutMs` 强制取消并如实报 `cancelled`（行为符合设计，未虚报成功）。总结 1/10 |
+| 次轮 
+pm run test:mcp -- --timeout=90000 --uitree=150` | V5#1 再次 PASS；**V5#2~#10 全抛 `McpError -32001 Request timed out`**。根因：MCP 客户端默认 `DEFAULT_REQUEST_TIMEOUT_MSEC=60000`（@modelcontextprotocol/sdk）短于执行器预算 95s，客户端先放弃；且手机 UI 停在弹窗/跳转页不动（用户点「允许」后界面冻结），每个慢动作都到点。→ **已修**：`dev-mcp.ts` 把客户端每请求 `timeout` 设为 `taskTimeoutMs+15000`（本次 105s），并打印提示；需先把手机 UI 恢复到可操作状态再复跑 |
 | 三轮 `--timeout=90000 --uitree=150`（客户端超时修复后） | V5#1 PASS；**V5#2 get_ui_tree 跑满 90s 仍被 bridge 判 timeout（device offline 注记）**。根因：手机停在「设置→无障碍」密集页，`dumpNodeHierarchy` 全树 dump 慢于 90s；手机单线程执行长动作时不发心跳，默认 30s 离线窗口使 PC 误判离线。→ **已修**：`dev-mcp.ts` 新增 `--offline`（设备离线窗口，默认 180s，长动作期间不误判离线）；建议从 home 屏重跑并 `--uitree=100` 降低 dump 体量。 |
-| 四轮（收官）从 home 屏 `npm run test:mcp -- --timeout=120000 --uitree=100` | **10/10 tools ok，V5#1~#9 全部实机 PASS**（get_screen / get_ui_tree / click(540,1000) / long_press / swipe / input / launch_app(设置) / back / wait(1500ms) / get_app_state 均 `succeeded`，手机真实执行；summary 10/10，退出码 0） |
-| 缓解（本子任务内，仅改验收工具） | `scripts/dev-mcp.ts` 新增 `--timeout`（bridge 任务超时，默认 60s；执行器预算=其+5s）与 `--uitree`（ui_tree 节点上限，默认 200）。复跑：`npm run test:mcp -- --timeout=90000` |
+| 四轮（收官）从 home 屏 
+pm run test:mcp -- --timeout=120000 --uitree=100` | **10/10 tools ok，V5#1~#9 全部实机 PASS**（get_screen / get_ui_tree / click(540,1000) / long_press / swipe / input / launch_app(设置) / back / wait(1500ms) / get_app_state 均 `succeeded`，手机真实执行；summary 10/10，退出码 0） |
+| 缓解（本子任务内，仅改验收工具） | `scripts/dev-mcp.ts` 新增 `--timeout`（bridge 任务超时，默认 60s；执行器预算=其+5s）与 `--uitree`（ui_tree 节点上限，默认 200）。复跑：
+pm run test:mcp -- --timeout=90000` |
 
 ### 子任务 05 实机待验证（PENDING DEVICE TEST，详见 docs/05-mcp-server.md §5.5）
 | 编号 | 调用点 | 状态 |
@@ -122,11 +149,59 @@
 
 
 | V5#10 | 全程工具调用日志（logs/） | **机制 PASS（2026-12-17 17:41 回归：`dev-mcp.ts` 日志升级为 info 级写 `logs/dev-mcp.log`，mcp tool 审计行已验证落盘）；round-4 用的旧版（level=error）未落盘，下次实机 10/10 跑将自动记录全程** |
+- **子任务 06 V6 实机回归（Pi Core 集成）**：
+  - V6#1 Agent 真实模型回复 —— **PASS（2026-12-17）**：端点 `http://127.0.0.1:8317/v1`（agnes-3.0-flash，`AGNES_API_KEY`）单轮/多轮/工具调用全通；`tests/agent-real-model.test.ts`（opt-in `MA_REAL_MODEL_TEST=1`）2/2 PASS
+  - V6#2 `npm run dev:agent:bridge` 工具调用落真实手机 —— **PASS（2026-12-18 实机，见下方记录）**
+  - V6#3 多轮/交互对话（`--turns` / `--interactive`）—— **PASS（真实模型多轮，2026-12-17 `--turns` 两轮真实对话；`--interactive` 与 `--turns` 走同一 `send()` 路径）**
 
+## 验收项（子任务 06，对照子任务书 §验收标准）
+| 验收项 | 状态 | 证据 |
+| 1. Agent 能正常接入模型 | **PASS（实机端点 2026-12-17）** | 用户配置端点 `http://127.0.0.1:8317/v1`（`agnes-3.0-flash`，`AGNES_API_KEY`）实跑成功；`tests/agent-real-model.test.ts`（opt-in `MA_REAL_MODEL_TEST=1`）2/2 PASS |
+| 2. 用户可以发送自然语言 | **PASS（代码 + 实机）** | `MobileAgent.send(text)` 真实入 Agent 循环；`dev-agent` 单轮/多轮（`--turns`）真实自然语言回复成功 |
+| 3. Agent 能正常回复 | **PASS（实机端点）** | `dev-agent` 单轮/多轮真实回复成功；opt-in 测试断言真实回复非空且含 `PONG` |
+| 4. Agent 能识别可用手机工具 | **PASS（代码）** | `agent.toolNames()` = 10 个 phone_*，逐一断言等于子任务 05 `TOOL_NAMES`（agent-mcp-tools 用例） |
+| 5. Agent 能调用一个手机 MCP Tool | **PASS（代码，真 MCP 协议）** | Agent 发起 `phone_get_app_state` 工具调用，经真 MCP `Client.callTool` 到执行器（agent-loop / agent-mobile 用例；`--bridge` 可达真实手机） |
+| 6. Agent 能收到真实工具返回结果 | **PASS（真实模型 + 真实手机）** | 离线时如实 `device_offline`（opt-in 测试断言）；实机 2026-12-18 手机在线时 `launch_app`/`get_screenshot`/`get_app_state` 全部真实 `succeeded` 并回流，模型据此确认设置页已打开 |
+
+> 诚实边界：6 项验收全部已 PASS（模型端点 `http://127.0.0.1:8317/v1` 实跑）。用户给的 `wire_api=responses`
+> 实测 500（端点 `supported_endpoint_types:["openai"]`），故按 pi-ai `openai-completions` 接入；`dev-agent` 在端点不通时
+>
+> 验收 5/6 在「真实模型 + 真 MCP 协议」层已 PASS；**对真实手机的实机工具调用已于 2026-12-18 PASS（dev:agent:bridge，launch_app succeeded + 用户目视确认设置页打开）**。
+
+### 子任务 06 代码测试（全部实际执行 2026-12-17）
+| 命令 | 结果 | 退出码 |
+|------|------|--------|
+| `npx tsc -p tsconfig.json --noEmit` | 0 错误 | 0 |
+| `npm test`（全量 13 文件） | **104/104 passed**（较 05 的 89 新增 agent-model 6 / agent-mcp-tools 4 / agent-loop 2 / agent-mobile 3 = 15） | 0 |
+| `npx vitest run tests/agent-model.test.ts tests/agent-mcp-tools.test.ts tests/agent-loop.test.ts tests/agent-mobile.test.ts` | 15/15 passed | 0 |
+| `npx tsx scripts/probe-pi.ts`（交付前 API 核验探针，运行后已删除） | 内置 43 provider + 自定义 provider getAuth + Agent 工具循环全通 | 0 |
+| `npx tsx scripts/dev-agent.ts --message="say hi"`（密钥在、端点 127.0.0.1:9999 不通） | 如实 `model error: connect ECONNREFUSED 127.0.0.1:9999`，退出码 1（**未伪造回复**） | 1（预期） |
+### 子任务 06 实机验证记录（详见 docs/06-pi-core-integration.md §6）
+| 编号 | 调用点 | 状态 |
+|------|--------|------|
+| V6#1 | Agent 真实模型回复（端点 `http://127.0.0.1:8317/v1` + `AGNES_API_KEY`） | **PASS（2026-12-17 实跑通过，`tests/agent-real-model.test.ts` opt-in 2/2 + `dev-agent` 单/多轮/工具轮）** |
+| V6#2 | `npm run dev:agent:bridge` 工具调用落到真实手机（手机在线 + bridge 启动） | **PASS（2026-12-18 实机：Agent 序列 get_app_state→get_screenshot→launch_app(com.android.settings) 全部 succeeded，用户目视确认设置页打开；`get_ui_tree` 30s 超时时序见下方记录）** |
+| V6#3 | 多轮 / 交互对话（`--turns` / `--interactive`） | **PASS（真实模型多轮 2026-12-17 `--turns` 两轮实跑；`--interactive` 与 `--turns` 走同一 `send()` 路径，未单独实跑记录在案）** |
+
+
+
+#### 子任务 06 实机验证记录（2026-12-18，手机 HUAWEI SEA-AL00 在线，`npm run dev:agent:bridge -- --message="打开设置应用并确认在前台"`）
+| 步骤 | taskId（前缀） | 手机动作 | 终态 | 说明 |
+|------|----------------|----------|------|------|
+| 1 | 3fe7caf5 | get_app_state | succeeded | Agent 先查当前前台状态 |
+| 2 | 39b08b25 | get_screenshot | succeeded | 截图辅助决策 |
+| 3 | 373622df | launch_app `com.android.settings` | **succeeded** | 手机真实打开设置（用户目视确认） |
+| 4 | d3532e8c | get_ui_tree | timeout（30s 任务超时，device offline） | 已知缓解项：长动作不发心跳 + bridge 默认 30s；可用 `--tool-timeout` 缓解 |
+| 5 | c8c42395 | get_screenshot | （设备当时短暂离线） | 如实报离线，不造假 |
+
+- 结论：V6#2 **PASS** —— Agent 经真实模型 + 真 MCP 协议 + Phone Bridge 驱动**真实手机**完成业务动作并读回真实结果；
+  序列为模型自行规划（未写死流程）。第 4/5 步的超时/离线是长动作心跳窗口的已知现象（子任务 05 同源），
+  不影响 V6#2 验收（业务动作 launch_app 已成功）。`get_ui_tree` 30s 超时记入「已知问题与风险」。
 ## 验收项（子任务 02，历史记录保留）
 | 验收项 | 状态 | 证据 |
 |--------|------|------|
-| 1. 电脑服务能够启动 | PASS | 本地真实启动（0.0.0.0:8130）；`npm run smoke:bridge` 端到端 7 步通过（SMOKE OK，退出码 0） |
+| 1. 电脑服务能够启动 | PASS | 本地真实启动（0.0.0.0:8130）；
+pm run smoke:bridge` 端到端 7 步通过（SMOKE OK，退出码 0） |
 | 2. 手机可以成功请求 /health | **PASS（实机 2026-12-16 20:11）** | 手机 Auto.js 6 注册请求走通 |
 | 3. 手机可以注册设备 | **PASS（实机）** | 幂等重注册单测通过 |
 | 4. 电脑可以向手机分配一个测试任务 | **PASS（实机）** | 同一轮 3c9f7c62 电脑/手机/回传/PC 识别 4 处 taskId 一致 |
@@ -138,15 +213,18 @@
 | 验收项 | 状态 | 证据 |
 |--------|------|------|
 | 1. npm install 成功 | PASS | `added 137 packages`，退出码 0 |
-| 2. TypeScript 编译成功 | PASS | `npx tsc --noEmit` 退出码 0 |
+| 2. TypeScript 编译成功 | PASS | 
+px tsc --noEmit` 退出码 0 |
 | 3. npm run dev 能启动 | PASS | `tsx src/index.ts` 现实际启动 HTTP 服务并打印配置基线，退出码 0 |
 | 4. npm test 能执行 | PASS | 子任务 01 时 7 passed；子任务 04 后共 78 passed |
 | 5. 基础日志输出正常 | PASS | 控制台 + `logs/*.log` JSONL；令牌脱敏单测通过 |
-| 6. Pi Core 依赖及最小调用验证报告 | PASS | `docs/01-environment-validation.md` + `npm run verify:pi-core` |
+| 6. Pi Core 依赖及最小调用验证报告 | PASS | `docs/01-environment-validation.md` + 
+pm run verify:pi-core` |
 | 7. README 含环境安装与启动说明 | PASS | `README.md` 已含安装/配置/启动/测试 |
 
 ## 验收项（子任务 03，历史记录保留）
-- 代码测试：`npm test` 58/58；实机 12/12 ALL COMPLETED（2026-12-16 23:31）；
+- 代码测试：
+pm test` 58/58；实机 12/12 ALL COMPLETED（2026-12-16 23:31）；
   证据 `data/phone-actions-evidence/01…12-*.json`。详见 §03 小节（下方简记）。
 
 ## 待实机验证项目
@@ -157,25 +235,33 @@
   - V4#4 断线重连 at-least-once 重投 + 幂等（任务 668569ad…：running a1 → uncertain → a2 → succeeded；手动停脚本再重跑验证）
   - V4#5 /cancel 软取消+硬取消，迟到结果 evidence-only 不复活终态（任务 c1ef360c…：running→cancelled，result={"waitedMs":30000}）
   - 详见 docs/04-phone-bridge-protocol.md §7 与下方"子任务 04 实机验证记录"。
-  - 可选补充（未做，不影响关闭）：真点一次屏幕 `npm run assign:task -- --action=click --params-file=params-click.json`。
-- ~~子任务 05 V5 实机回归~~ **已闭环（round-4，2026-12-17）**：`npm run test:mcp -- --timeout=120000 --uitree=100` 从 home 屏起
+  - 可选补充（未做，不影响关闭）：真点一次屏幕 
+pm run assign:task -- --action=click --params-file=params-click.json`。
+- ~~子任务 05 V5 实机回归~~ **已闭环（round-4，2026-12-17）**：
+pm run test:mcp -- --timeout=120000 --uitree=100` 从 home 屏起
   **10/10 工具全部实机 PASS**（V5#1~#9）；V5#10 工具调用日志机制已验证（`logs/dev-mcp.log`），下次实机跑自动记录全程。
   过程中修掉三个工具层坑（均不改核心代码）：bridge 任务超时默认 30s 不够 → `--timeout`；MCP 客户端 SDK 默认 60s
-  请求超时先于执行器预算抛 -32001 → 客户端 `RequestOptions.timeout` 对齐 `taskTimeoutMs+15000`；手机长动作不发心跳
-  被 30s 离线窗口误判 → `--offline`（默认 180s）。
-- **模型 API key 未配置**（仅有 `AGNES_API_KEY`）：真实模型调用仍未执行（BLOCKED），
-  将在子任务 06 具备 key 与网络时完成。
+- **模型端点已配置（2026-12-17，子任务 06 解除 BLOCKED）**：用户配置端点 `http://127.0.0.1:8317/v1`（`agnes-3.0-flash`，`AGNES_API_KEY`，本地服务），已写入 gitignored `.env`（`MA_MODEL_BASE_URL`）。
+  真实模型调用已 **PASS**（`tests/agent-real-model.test.ts` opt-in 2/2 + `dev-agent` 单/多轮/工具轮实跑）；用户给的 `wire_api=responses` 实测 500（端点 `supported_endpoint_types:["openai"]`），故按 pi-ai `openai-completions` 接入。
+- **子任务 06 诚实性保留**：`dev-agent` 端点不通仍**如实**报 `ECONNREFUSED`（退出码 1）、缺密钥 `BLOCKED`（退出码 3），绝不伪造模型回复。
 
 ### 子任务 04 实机验证记录（2026-12-17，手机 HUAWEI SEA-AL00 @ 192.168.5.17 ↔ 电脑 192.168.5.3:8130）
 | 轮次 | 命令 | 手机侧关键日志 | PC 侧关键日志 | 定案 |
 |------|------|----------------|----------------|------|
-| A echo 全链路 | `npm run assign:task -- --action=echo --waitMs=60000` | `executing task {…redelivered:false}`；`task result accepted {duplicate:false,persistence:"disk"}` | `FINAL status=succeeded result:{"echo":"hello-from-pc"}`（taskId 86e243a0…） | V4#1 PASS |
+| A echo 全链路 | 
+pm run assign:task -- --action=echo --waitMs=60000` | `executing task {…redelivered:false}`；`task result accepted {duplicate:false,persistence:"disk"}` | `FINAL status=succeeded result:{"echo":"hello-from-pc"}`（taskId 86e243a0…） | V4#1 PASS |
 | A2 缓存跨重启 | （A 之后重跑 bridge.js 两次） | `result cache loaded {entries:1,mode:"disk"}` → `{entries:2,mode:"disk"}`；`cachePersistence:"disk"` | — | V4#3 PASS（磁盘持久化） |
-| B reconnect | `npm run reconnect:check -- --action=wait --ms=15000` | 「任务已进入 running（手机已 /started）」；重投后幂等重发缓存 | `running a1 → uncertain=true → a2 → succeeded`（taskId 668569ad…；手动停脚本再重跑触发掉线→重连） | V4#2 + V4#4 PASS |
-| C cancel | `npm run cancel:check -- --ms=30000` | wait 跑完迟到回传 | `软取消 soft=true status=running` → `硬取消 status=cancelled` → `FINAL status=cancelled result={"waitedMs":30000}`（taskId c1ef360c…） | V4#5 PASS |
+| B reconnect | 
+pm run reconnect:check -- --action=wait --ms=15000` | 「任务已进入 running（手机已 /started）」；重投后幂等重发缓存 | `running a1 → uncertain=true → a2 → succeeded`（taskId 668569ad…；手动停脚本再重跑触发掉线→重连） | V4#2 + V4#4 PASS |
+| C cancel | 
+pm run cancel:check -- --ms=30000` | wait 跑完迟到回传 | `软取消 soft=true status=running` → `硬取消 status=cancelled` → `FINAL status=cancelled result={"waitedMs":30000}`（taskId c1ef360c…） | V4#5 PASS |
 | 回归 click 参数（引号坑） | `--params={"x":540,"y":1000}`（cmd 直写） | `invalid_params: expected object`（参数被 shell 变字符串） | `FINAL status=failed error:"invalid_params: expected object"` | **非 bug**：Windows cmd 吃引号；已提供 `params-click.json` + `--params-file` 绕开；参数校验按设计正确拒绝 |
 
 ## 已知问题与风险
+- **`get_ui_tree` 长动作 30s 任务超时（子任务 05/06 同源已知缓解项）**：手机 dump 全 UI 树在密集页面慢于默认
+  `MA_TASK_TIMEOUT_MS=30000`，且手机长动作期间不发心跳 → PC 判离线。实机证据：2026-12-18 V6#2 记录第 4 步
+  （taskId d3532e8c timeout）。缓解：`dev-agent --tool-timeout=90000` / `dev-mcp --timeout` 拉长预算 + 长动作期间
+  加大 `--offline` 离线窗口。不影响 V6#2 验收（业务动作已成功）；彻底修复（手机侧长动作心跳）可留待子任务 10。
 - 设备/任务状态仍为**内存态**（`BridgeStore`）：PC 服务重启会丢失队列。
   SQLite 持久化属子任务 04 之后（Memory 08 / 总体任务书 §7 才明确要求 SQLite，
   本子任务按范围约束**不提前做**，如实记录）。
@@ -211,7 +297,8 @@
     重投幂等分支、软取消跳过、结果回传失败自动缓存待重投
   - 工具脚本 `dev-assign-task.ts` / `run-phone-actions.ts` / `smoke-bridge.ts`
     状态词表同步更新；`smoke-bridge.ts` 新增 6b 步骤演示 /started + /cancel
-  - `package.json`：0.3.0 → 0.4.0；新增 `npm run test:bridge`（= smoke:bridge）
+  - `package.json`：0.3.0 → 0.4.0；新增 
+pm run test:bridge`（= smoke:bridge）
 - **子任务 05 变更（2026-12-17）**：
   - 新增 `src/mcp/`：`types.ts`（PhoneExecutor/BridgeActionRequest 契约）、
     `executor.ts`（`BridgeTaskExecutor`：createTask→轮询终态→超时强制取消→离线明确错误）、
@@ -222,6 +309,20 @@
   - `tests/mcp-executor.test.ts`（5）、`tests/mcp-server.test.ts`（6，真实 MCP Client 经 in-memory 传输驱动全部 10 工具）
   - 新增依赖 `@modelcontextprotocol/sdk`；`package.json` 0.4.0 → 0.5.0；脚本 +`mcp:stdio`/`test:mcp`/`test:mcp:readonly`
   - 交付物 `docs/05-mcp-server.md`（工具清单 + 参数文档 + 测试报告 + 实机 V5 清单）
+- **子任务 06 变更（2026-12-17）**：
+  - 新增 `src/agent/`：`model.ts`（`createModelRuntime`：内置 pi-ai catalog / 自定义 OpenAI 兼容
+    provider，复用 `builtinModels`/`createProvider`/`openAICompletionsApi`，**不重造协议适配器**；
+    内置模型查表失败或自定义无 base URL 时明确报错，不虚报）、
+    `mcp-tools.ts`（`connectMcpPhoneTools`：真 MCP `Client`（in-memory 传输）`listTools`/`callTool`
+    映射为 Pi `AgentTool`，工具结果按 `isError` 诚实回流，绝不造假成功）、
+    `system-prompt.ts`（`buildAgentSystemPrompt`：角色 + 方法 + 安全护栏，**不写死手机操作步骤**）、
+    `index.ts`（`MobileAgent` 门面：`toolNames`/`send`/`abort`/`close`，未配置模型时 `blocked` 不造回复）
+  - `src/index.ts` 导出 agent 公共 API（保留 bridge/mcp 旧导出）
+  - `src/config/index.ts` + `.env.example` 新增 `MA_MODEL_API_KEY`（自定义 provider 密钥，回落 `AGNES_API_KEY`）
+  - `scripts/dev-agent.ts`（实跑工具调用测试：`--bridge` 实机 / `--message` / `--turns` / `--interactive`；退出码 0/1/2/3）
+  - 测试 `tests/agent-model.test.ts`(6)、`tests/agent-mcp-tools.test.ts`(4)、`tests/agent-loop.test.ts`(2)、`tests/agent-mobile.test.ts`(3)
+  - 交付物 `docs/06-pi-core-integration.md`（模型配置文档 + 集成报告 + 工具调用测试）
+  - `package.json` 0.5.0 → 0.6.0；脚本 +`dev:agent`/`dev:agent:bridge`
 - 防重复执行：原子认领 + 结果幂等 + 手机侧结果缓存（磁盘/内存）三层保护（02 的
   手机侧白名单升级为 04 的"已执行 + 已回传"结果缓存，防"上次执行一半就断了"
   场景下副作用动作被重跑）
@@ -241,7 +342,8 @@
 >
 > 实机三轮（客户端超时修复后）后跟进：`dev-mcp.ts` 新增 `--offline`（设备离线窗口，默认 180s），
 > 长动作（get_ui_tree/wait）期间手机单线程不发心跳不再被误判离线。无核心代码变更。
-> 实机四轮（收官）：从 home 屏 `npm run test:mcp -- --timeout=120000 --uitree=100` → **10/10 PASS（退出码 0）**，V5#1~#9 闭环。
+> 实机四轮（收官）：从 home 屏 
+pm run test:mcp -- --timeout=120000 --uitree=100` → **10/10 PASS（退出码 0）**，V5#1~#9 闭环。
 > 五轮跟进（本轮）：`dev-mcp.ts` 日志升级 info 级写 `logs/dev-mcp.log`（工具调用审计证据，约束 7），V5#10 机制 PASS。
 - 新增：
   - `src/mcp/types.ts`、`src/mcp/executor.ts`、`src/mcp/tools.ts`、`src/mcp/server.ts`、`src/mcp/index.ts`
@@ -252,6 +354,36 @@
   - `src/index.ts`（导出 mcp 公共 API；保留 bridge/state-machine/types 旧导出；补回 import）
   - `package.json`（0.4.0 → 0.5.0；dependencies + `@modelcontextprotocol/sdk`；脚本 + mcp:stdio / test:mcp / test:mcp:readonly）
   - `docs/PROJECT_STATUS.md`（本文件）
+
+## 本次（子任务 06）修改文件
+
+- 新增：
+  - `src/agent/model.ts`（`createModelRuntime` / `isBuiltinProviderId` / `ModelRuntime`）
+  - `src/agent/mcp-tools.ts`（`connectMcpPhoneTools` / `McpPhoneTools` / `McpClientLike` / `McpToolInfo`）
+  - `src/agent/system-prompt.ts`（`buildAgentSystemPrompt` / `BuildSystemPromptOptions`）
+  - `src/agent/index.ts`（`MobileAgent` 门面 + `AgentTurn`；替换原占位注释）
+  - `tests/agent-model.test.ts`（6）、`tests/agent-mcp-tools.test.ts`（4）、`tests/agent-loop.test.ts`（2）、`tests/agent-mobile.test.ts`（3）、`tests/agent-real-model.test.ts`（2，opt-in `MA_REAL_MODEL_TEST=1`）
+  - `docs/06-pi-core-integration.md`（模型配置文档 + 集成报告 + 工具调用测试）
+- 修改：
+  - `src/index.ts`（导出 agent 公共 API；保留 bridge/mcp 旧导出；文档头 05→06）
+  - `src/config/index.ts`（`MobileAgentConfig.modelApiKey` + `MA_MODEL_API_KEY` 解析）
+  - `.env.example`（+`MA_MODEL_API_KEY` 说明块）
+  - .env（gitignored，用户配置端点 MA_MODEL_BASE_URL=http://127.0.0.1:8317/v1、MA_MODEL_ID=agnes-3.0-flash，key 走 ambient AGNES_API_KEY）
+  > 端点配置跟进（2026-12-17，子任务 06 收尾）：用户提供 `base_url=http://127.0.0.1:8317/v1`、
+  > `env_key=AGNES_API_KEY`、`wire_api=responses`、`model=agnes-3.0-flash` → 写入 `.env`（provider/ID/URL）；
+  > 实测该端点仅支持 OpenAI chat/completions wire（`/v1/responses` 500、`supported_endpoint_types:["openai"]`），
+  > 故按 pi-ai `openai-completions` 接入（wire_api=responses 未采用，见 docs/06 §6）。V6#1 由 BLOCKED → **PASS**。
+  > 新增 opt-in 真实模型测试 `tests/agent-real-model.test.ts`（`MA_REAL_MODEL_TEST=1` 时执行，默认 CI 跳过）。
+  - `package.json`（0.5.0 → 0.6.0；脚本 +`dev:agent`/`dev:agent:bridge`）
+  - `docs/PROJECT_STATUS.md`（本文件）
+
+## 测试结果汇总（子任务 06）
+- 代码测试（本机 Node，全部实际执行 2026-12-17）：
+  - `tsc -p tsconfig.json --noEmit` 0 错误；
+  - `npm test` 104/104（13 文件全过；较 05 的 89 新增 15：agent-model 6 / agent-mcp-tools 4 / agent-loop 2 / agent-mobile 3）；
+   - API 核验探针 `scripts/probe-pi.ts`（内置 43 provider catalog + 自定义 provider getAuth + Agent 工具循环）运行通过后已删除，结论并入 `docs/06-pi-core-integration.md`；
+   - opt-in 真实模型测试 `tests/agent-real-model.test.ts`（需 `MA_REAL_MODEL_TEST=1` + 端点在线）2/2 PASS（2026-12-17，端点 `http://127.0.0.1:8317/v1`）；默认 CI 跳过。
+   - 实机测试（手机 Auto.js 6 ↔ 电脑 Agent）：V6#1 真实模型回复 **PASS（2026-12-17 端点实跑）**；V6#2 真实手机工具调用 **PASS（2026-12-18 `dev:agent:bridge` 实机，launch_app succeeded + 用户目视确认）**；V6#3 真实模型多轮 **PASS（2026-12-17 `--turns`）**。
 
 ## 子任务 04 修改文件（历史记录保留）
 
@@ -284,27 +416,37 @@
 ## 测试结果汇总（子任务 05）
 - 代码测试（本机 Node，全部实际执行 2026-12-17）：
   - `tsc -p tsconfig.json --noEmit` 0 错误；
-  - `npm test` 89/89（9 文件全过；较 04 的 78 新增 mcp-executor 5 + mcp-server 6）；
+  - 
+pm test` 89/89（9 文件全过；较 04 的 78 新增 mcp-executor 5 + mcp-server 6）；
   - stdio JSON-RPC 实探（initialize + tools/list → 10 工具）通过；
-  - `npm run test:mcp:readonly` 无设备 → 逐工具 device_offline 如实报告，退出码 2（预期）。
+  - 
+pm run test:mcp:readonly` 无设备 → 逐工具 device_offline 如实报告，退出码 2（预期）。
 - 实机测试（手机 Auto.js 6 ↔ 电脑 MCP）：**尚未在本子任务内执行**；V5#1~#10 标记
-  PENDING DEVICE TEST，需手机在线跑 `npm run test:mcp`（逐个）或 `--readonly` / `--only=` 做回归。
+  PENDING DEVICE TEST，需手机在线跑 
+pm run test:mcp`（逐个）或 `--readonly` / `--only=` 做回归。
 
 ## 测试结果汇总（子任务 04，历史记录保留）
 - 代码测试（本机 Node，全部实际执行 2026-12-16 23:55）：
   - `tsc -p tsconfig.json --noEmit` 0 错误；
-  - `npm test` 78/78（7 文件全过）；
-  - `node --check` phone-runtime/{bridge,dispatcher,actions}.js 全通过；
-  - `npm run smoke:bridge` SMOKE OK（含新增 /started + /cancel 步骤）；
-  - `npm run assign:task` 无设备 300ms 自测 → 退出码 2（预期）；
-  - `npm run test:phone-actions` 无设备 60s 自测 → 退出码 2（预期）。
+  - 
+pm test` 78/78（7 文件全过）；
+  - 
+ode --check` phone-runtime/{bridge,dispatcher,actions}.js 全通过；
+  - 
+pm run smoke:bridge` SMOKE OK（含新增 /started + /cancel 步骤）；
+  - 
+pm run assign:task` 无设备 300ms 自测 → 退出码 2（预期）；
+  - 
+pm run test:phone-actions` 无设备 60s 自测 → 退出码 2（预期）。
 - 实机测试（手机 Auto.js 6 ↔ 电脑）：**尚未在本子任务内执行**；V4#1..#5
-  标记 PENDING DEVICE TEST，需用户在手机在线时触发 `npm run assign:task` 与
-  `npm run test:phone-actions` 做端到端回归（02/03 已有实机记录，04 属增量回归）。
+  标记 PENDING DEVICE TEST，需用户在手机在线时触发 
+pm run assign:task` 与
+  
+pm run test:phone-actions` 做端到端回归（02/03 已有实机记录，04 属增量回归）。
 
 ## 下一项允许执行的任务
-- **子任务 06：Pi Core 集成**（需用户明确下达指令后开始；本阶段已停止）
-- （前置依赖：子任务 06 需要配置模型 API key 与出网；当前 `AGNES_API_KEY` 已存在但真实模型调用仍 BLOCKED，见「已知问题与风险」）
+- **子任务 07：Agent 任务规划与执行引擎**（需用户明确下达指令后开始；本阶段已停止）
+- （前置：模型端点已由用户配置为 `http://127.0.0.1:8317/v1`（`agnes-3.0-flash`，`AGNES_API_KEY`），子任务 06 真实模型调用已 PASS；子任务 07 任务规划/执行引擎可直接在该端点上开发并实测）
 
 
 

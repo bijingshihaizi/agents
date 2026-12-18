@@ -28,6 +28,12 @@ export interface MobileAgentConfig {
   modelId: string;
   /** Optional explicit base URL override for the model provider. */
   modelBaseUrl: string | undefined;
+  /**
+   * Model API key for a custom OpenAI-compatible provider (e.g. Agnes). Built-in
+   * providers (openai/anthropic/...) resolve their own key via pi-ai's standard
+   * env var. For a custom provider this falls back to AGNES_API_KEY.
+   */
+  modelApiKey: string | undefined;
   /** Directory where runtime data (e.g. SQLite) lives. */
   dataDir: string;
   /** Directory where log files are written. */
@@ -56,7 +62,7 @@ export function loadDotEnv(file: string = path.join(projectRoot, ".env")): Recor
 }
 
 function resolve(
-  key: keyof ReturnType<typeof loadDotEnv> | string,
+  key: string,
   env: Record<string, string>,
   defaultValue?: string,
 ): string | undefined {
@@ -68,9 +74,12 @@ function resolve(
   return defaultValue;
 }
 
-/** Build the full configuration from environment + .env + defaults. */
-export function loadConfig(): MobileAgentConfig {
-  const env = loadDotEnv();
+/**
+ * Build the full configuration from environment + .env + defaults.
+ * `env` is injectable (defaults to the project .env) so tests can assert the
+ * pure defaults deterministically without a real .env present.
+ */
+export function loadConfig(env: Record<string, string> = loadDotEnv()): MobileAgentConfig {
   return {
     bridgeHost: resolve("MA_BRIDGE_HOST", env, "0.0.0.0") as string,
     bridgePort: Number.parseInt(resolve("MA_BRIDGE_PORT", env, "8130") as string, 10),
@@ -81,6 +90,7 @@ export function loadConfig(): MobileAgentConfig {
     modelProvider: resolve("MA_MODEL_PROVIDER", env, "openai") as string,
     modelId: resolve("MA_MODEL_ID", env, "gpt-4o-mini") as string,
     modelBaseUrl: resolve("MA_MODEL_BASE_URL", env) ?? undefined,
+    modelApiKey: resolve("MA_MODEL_API_KEY", env) ?? undefined,
     dataDir: path.join(projectRoot, "data"),
     logDir: path.join(projectRoot, "logs"),
   };
