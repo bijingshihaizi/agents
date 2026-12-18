@@ -13,7 +13,7 @@ import {
   type FauxProviderHandle,
   type MutableModels,
 } from "@earendil-works/pi-ai";
-import { TaskPlanner, parseJsonObject } from "../src/agent/planner.js";
+import { TaskPlanner, parseJsonObject, parseJsonLoose } from "../src/agent/planner.js";
 import type { ModelRuntime } from "../src/agent/model.js";
 import { TOOL_NAMES } from "../src/mcp/tools.js";
 
@@ -117,5 +117,36 @@ describe("TaskPlanner", () => {
     expect(parseJsonObject("{ \"a\": 1, }")).toEqual({ a: 1 });
     expect(parseJsonObject('noise before {"a": 2} noise after')).toEqual({ a: 2 });
     expect(() => parseJsonObject("definitely not json")).toThrow(/not return parseable JSON/);
+  });
+
+  it("accepts a bare JSON array of steps as the plan model reply (defect fix)", async () => {
+    const { rt, faux } = fauxRuntime();
+    const planner = new TaskPlanner({ model: rt, toolNames: TOOL_NAMES, maxSteps: 4 });
+    faux.setResponses([
+      fauxAssistantMessage(JSON.stringify({ goal: "g", acceptance: [], approach: "a", completionCriteria: "c", highRiskExpected: [] })),
+      // The model returned a TOP-LEVEL ARRAY instead of {"steps":[...]}.
+      fauxAssistantMessage(JSON.stringify([
+        { tool: "phone_launch_app", args: { package: "com.android.settings" }, intent: "open", expectedOutcome: "fg", onFailure: "check", highRisk: false },
+        { tool: "phone_get_app_state", args: {}, intent: "verify", expectedOutcome: "settings", onFailure: "report", highRisk: false },
+      ])),
+    ]);
+    const plan = await planner.plan("open settings");
+    expect(plan.steps.map((x) => x.tool)).toEqual(["phone_launch_app", "phone_get_app_state"]);
+    expect(plan.understanding.goal).toBe("g");
+  });
+
+  it("parseJsonLoose handles objects, arrays, fences, and trailing commas", () => {
+    expect(parseJsonLoose('{"a":1}')).toEqual({ a: 1 });
+    expect(parseJsonLoose("[1,2,3]")).toEqual([1, 2, 3]);
+    expect(parseJsonLoose('[{"tool":"x"}]')).toEqual([{ tool: "x" }]);
+    expect(parseJsonLoose('```json\n[1,2]\n```')).toEqual([1, 2]);
+    expect(parseJsonLoose('{ "a": 1, }')).toEqual({ a: 1 });
+    expect(parseJsonLoose("[1,2,]")).toEqual([1, 2]);
+    expect(() => parseJsonLoose("definitely not json")).toThrow(/not return parseable JSON/);
+  });
+
+  it("parseJsonObject still rejects a bare array with a clear message", () => {
+    expect(parseJsonObject('{"a":1}')).toEqual({ a: 1 });
+    expect(() => parseJsonObject("[1,2,3]")).toThrow(/expected a JSON object/);
   });
 });

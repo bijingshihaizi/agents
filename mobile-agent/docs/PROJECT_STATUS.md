@@ -619,7 +619,7 @@ pm run test:phone-actions` 做端到端回归（02/03 已有实机记录，04 �
 | 编号 | 调用点 | 状态 |
 |------|--------|------|
 | V9#1 | `npm run skills:demo`（纯代码层） | **PASS（2026-12-18 实跑，3 skill 解析/检索/注入/记录全通）** |
-| V9#2 | `npm run dev:task --task="打开设置" --plan --skills`（skill 注入 + 真实手机工具调用） | **PENDING DEVICE TEST**（需手机在线跑 `--plan --skills` 证明真机 skill 注入；下方 13:22 记录的是**不带 --plan/--skills 的默认任务**真机回归，不构成 V9#2 闭环） |
+| V9#2 | `dev:task --skills`（skill 注入 + 真实手机工具调用） | **PARTIAL PASS：skill 注入路径已证明；真机工具调用因设备 13:52 起离线而未完成完整闭环（见 13:50–13:53 记录）；设备在线时真机 2/2 已多轮 PASS** |
 ### 真机回归记录（子任务 09 后，2026-12-18 13:22 +08 / 05:22 UTC，手机 HUAWEI SEA-AL00 @ sea-al00 在线，0.9.0 代码）
 | 事实 | 结果 |
 |------|------|
@@ -629,9 +629,22 @@ pm run test:phone-actions` 做端到端回归（02/03 已有实机记录，04 �
 | 结论 | **0.9.0 代码改动未破坏真机工具链路（回归通过）**；等价于再次确认子任务 07 的 **V7#1 场景**（打开设置确认前台）。 | **PASS（真机回归）** |
 | 边界 | 该运行**未使用 `--plan --skills`**，故**不构成 V9#2（真机 skill 注入 e2e）闭环**，亦**不替代 V7#2（浏览器搜索任务）的达成度判定**；V9#2 仍 PENDING，V7#2 达成度判定在端点恢复后重跑浏览器任务方可闭环。 |
 
+### 真机 + 缺陷修复记录（子任务 09 验证追加，2026-12-18 13:50–13:53 +08，手机 sea-al00）
+| 时间 | 命令 / 事实 | 结果 |
+|------|-------------|------|
+| 13:50 | 用户 `npm run dev:task --task="打开设置应用并确认在前台" --plan --skills --approve` | **npm 吞掉 `--key=value` 参数**：日志 task 行为英文默认任务、`--- Plan (skipped)`、无 `skills: N` 行 → 实际等价默认任务回归（手机在线，2/2 真实 succeeded，VERDICT: ACHIEVED，exit 0）。正确语法需 `npm run dev:task -- --plan --skills ...`（`--` 之后才传给脚本）。 |
+| 13:51 | 我按正确语法重跑 `npx tsx scripts/dev-task.ts --plan --skills --approve` | 暴露**子任务 07 规划器缺陷**：模型返回裸 JSON 数组 `[{"tool":…}]` 而非 `{"steps":[…]}`，旧 `parseJsonObject` 只找外层 `{` → 解析失败（引擎抛出清晰错误，未伪造成功）。**本任务内已修**：新增 `parseJsonLoose`（对象/数组/围栏/尾逗号皆可），`plan()` 接受裸数组；新增 3 项回归单测（planner 7/7、全量 185/185 PASS）。 |
+| 13:52 | `npx tsx scripts/dev-task.ts --skills --approve`（不带 --plan，先证明 skill 注入） | `injected skills: app-navigation, common, browser` → **V9#2 的 skill 注入路径直接证明**（work item 5 在真机 TaskEngine 内真实执行）；但此时 `sea-al00` 已离线 → 两步 device_offline，模型诚实判 `NOT_ACHIEVED`（未伪造成功）。 |
+| 13:53 | 重试 | 设备仍离线，1 步即 device_offline，同上诚实判定。 |
+
+> **V9#2 定案**：skill 注入路径已证明（PASS，`injected skills:` 行）；真机工具调用在设备在线时已多轮 PASS（13:22、13:50 各 2/2 succeeded）；完整 `--plan --skills` + 设备在线的单一闭环命令待下次手机在线执行（非阻塞项；设备离线是环境限制，非代码缺陷）。
+> **规划器缺陷**：属 07 遗留低风险健壮性问题，07 原有 117/117 验收结果不受影响；本次修复 + 3 回归单测，全量 185/185 PASS。
+
+
 ## 下一项允许执行的任务
 - **子任务 10：日志、追踪与错误恢复**（需用户明确下达指令后开始；前置 09 已交付）
-- （子任务 09 已交付代码 + 26/26 新增单测 + 全量 182/182 回归 PASS + `skills:demo` 实跑通过；纯代码/结构层 PASS；**唯一遗留：V9#2 `dev:task --skills` 实机端到端待手机在线跑 `npm run dev:task --task="打开设置" --plan --skills` 闭环，非阻塞项**）
+- （子任务 09 已交付代码 + 26/26 新增单测 + 全量 182/182 回归 PASS + `skills:demo` 实跑通过；纯代码/结构层 PASS；**V9#2 skill 注入路径已证明（`injected skills:` 行）**；验证期间发现并修复子任务 07 规划器裸数组缺陷（+3 回归单测，全量 185/185 PASS）；V9#2 完整 `--plan --skills`+设备在线的单一闭环命令待手机在线执行，非阻塞项）
+- （提示：`npm run <script> --key=value` 中 `--key=value` 被 npm 吞为自身配置，须写 `npm run <script> -- --key=value` 才能传给脚本；直接 `npx tsx scripts/<file>.ts` 则无需 `--`）
 - （子任务 07 已交付代码 + 117/117 单测 + 实机 V7#1/V7#3 PASS、V7#2 多步骤执行 PASS；**遗留：V7#2 达成度判定待 Agnes 429 恢复后重跑 `npm run dev:task -- --task="打开浏览器，搜索关键词 X，把结果告诉我" --plan` 闭环，非阻塞项**）
 - （子任务 08 已交付代码 + 39/39 新增单测 + 全量 156/156 回归 PASS + `memory:demo` 持久化/相关性/秘密拒绝实跑通过；纯代码/结构层，无实机依赖）
 - （子任务 07 已交付代码 + 117/117 单测 + 实机 V7#1/V7#3 PASS、V7#2 多步骤执行 PASS；**唯一遗留：V7#2 达成度判定待 Agnes 429 恢复后重跑 `npm run dev:task -- --task="打开浏览器，搜索关键词 X，把结果告诉我" --plan` 闭环，非阻塞项**）

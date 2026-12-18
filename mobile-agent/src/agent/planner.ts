@@ -121,8 +121,15 @@ export class TaskPlanner {
         "Return JSON with key 'steps': an array of { tool, args (object), intent, expectedOutcome, onFailure, highRisk (bool) }. " +
         "Each step must use a tool from the known list. Order steps so each outcome is verifiable before the next.",
     );
-    const obj = parseJsonObject(raw);
-    const rawSteps = Array.isArray(obj.steps) ? obj.steps : [];
+    // Accept either a bare JSON array of steps or {"steps":[...]} — models
+    // often return the array directly. parseJsonLoose handles both without
+    // throwing (the old parseJsonObject path rejected a top-level array).
+    const top = parseJsonLoose(raw) as unknown;
+    const rawSteps: unknown[] = Array.isArray(top)
+      ? (top as unknown[])
+      : top && typeof top === "object" && Array.isArray((top as Record<string, unknown>).steps)
+        ? ((top as Record<string, unknown>).steps as unknown[])
+        : [];
     const steps: TaskPlanStep[] = [];
     for (const [i, s] of rawSteps.entries()) {
       if (steps.length >= this.maxSteps) {
@@ -199,28 +206,80 @@ function strings(v: unknown): string[] {
 }
 
 /**
- * Tolerant JSON extractor: strips optional code fences, isolates the outermost
- * object, and retries after removing trailing commas. Throws on true garbage so
- * a non-JSON model reply is a clear planner error, never a silent empty plan.
+ * Isolate the outermost balanced JSON value (object OR array) after stripping
+ * optional code fences. Tracks string escapes so brackets inside strings do not
+ * confuse the depth counter. Returns the raw substring that should be the whole
+ * JSON document.
  */
-export function parseJsonObject(text: string): Record<string, unknown> {
+function extractOutermost(text: string): string {
+  let start = -1;
+  let opener = "";
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i];
+    if (c === "{" || c === "[") {
+      start = i;
+      opener = c;
+      break;
+    }
+  }
+  if (start < 0) return text.trim();
+  let depth = 0;
+  let inStr = false;
+  let esc = false;
+  for (let i = start; i < text.length; i += 1) {
+    const c = text[i];
+    if (inStr) {
+      if (esc) { esc = false; continue; }
+      if (c === "\\") esc = true;
+      else if (c === '"') inStr = false;
+      continue;
+    }
+    if (c === '"') inStr = true;
+    else if (c === "{" || c === "[") depth += 1;
+    else if (c === "}" || c === "]") {
+      depth -= 1;
+      if (depth === 0) return text.slice(start, i + 1);
+    }
+  }
+  return text.slice(start);
+}
+
+/**
+ * Tolerant JSON extractor: strips optional code fences, isolates the outermost
+ * balanced value (object OR array), and retries after removing trailing commas.
+ * Throws on true garbage so a non-JSON model reply is a clear planner error,
+ * never a silent empty plan. Accepting a top-level array matters because the
+ * planner's plan-model call frequently returns the step list as a bare `[...]`.
+ */
+export function parseJsonLoose(text: string): unknown {
   let s = (text ?? "").trim();
   const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fence) s = fence[1].trim();
-  const start = s.indexOf("{");
-  const end = s.lastIndexOf("}");
-  if (start >= 0 && end > start) s = s.slice(start, end + 1);
-  const attempt = (candidate: string): Record<string, unknown> => JSON.parse(candidate) as Record<string, unknown>;
-  try {
-    return attempt(s);
-  } catch {
-    const cleaned = s.replace(/,\s*}/g, "}").replace(/,\s*]/g, "]");
+  const candidate = extractOutermost(s);
+  const attempt = (c: string): unknown => {
     try {
-      return attempt(cleaned);
+      return JSON.parse(c);
     } catch {
-      throw new Error(
-        "task planner: model did not return parseable JSON (got " + JSON.stringify(text).slice(0, 200) + ")",
-      );
+      const cleaned = c.replace(/,\s*}/g, "}").replace(/,\s*]/g, "]");
+      try {
+        return JSON.parse(cleaned);
+      } catch {
+        throw new Error(
+          "task planner: model did not return parseable JSON (got " + JSON.stringify(text).slice(0, 200) + ")",
+        );
+      }
     }
+  };
+  return attempt(candidate);
+}
+
+/** Parse a JSON object (used by understand()); a bare array is a clear error. */
+export function parseJsonObject(text: string): Record<string, unknown> {
+  const top = parseJsonLoose(text);
+  if (top && typeof top === "object" && !Array.isArray(top)) {
+    return top as Record<string, unknown>;
   }
+  throw new Error(
+    "task planner: expected a JSON object (got " + (Array.isArray(top) ? "an array" : typeof top) + ")",
+  );
 }

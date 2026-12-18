@@ -52,7 +52,7 @@ export { buildAgentSystemPrompt } from "./agent/system-prompt.js";
 export type { BuildSystemPromptOptions } from "./agent/system-prompt.js";
 
 // Subtask 07: Task planning + execution engine.
-export { TaskPlanner, parseJsonObject, READ_ONLY_TOOLS, SIDE_EFFECT_TOOLS } from "./agent/planner.js";
+export { TaskPlanner, parseJsonObject, parseJsonLoose, READ_ONLY_TOOLS, SIDE_EFFECT_TOOLS } from "./agent/planner.js";
 export type {
   TaskPlannerOptions,
   TaskUnderstanding,
