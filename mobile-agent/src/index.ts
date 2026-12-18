@@ -5,8 +5,8 @@
  * HTTP service (subtasks 02/04) plus the Phone MCP server (subtask 05): the
  * ten phone_* tools that forward to the bridge and await real device results.
  *
- * The Agent core (Pi Core) is now integrated in subtask 06 (src/agent/); Memory/Skills/Security
- * remain placeholders for subtasks 08/09/11.
+ * The Agent core (Pi Core) is now integrated in subtask 06 (src/agent/); Memory in subtask 08 (src/memory/); Skills/Security
+ * remains a placeholder for subtasks 09/11.
  */
 import { config } from "./config/index.js";
 import { createLogger, type Logger } from "./logger/index.js";
@@ -68,6 +68,38 @@ export type {
   TaskExecutionOptions,
   TaskEngineOptions,
 } from "./agent/executor.js";
+
+// Subtask 08: Memory system (SQLite + Markdown) — long-term memory with
+// 4 categories, confidence levels, source tracking, secret guard, FTS5
+// relevance retrieval and bounded context injection.
+export {
+  MemoryStore,
+  renderContextBlock,
+  openMemoryStore,
+  defaultMemoryDbPath,
+  MemorySecretDetectedError,
+  detectSecrets,
+  MEMORY_CATEGORIES,
+  MEMORY_CONFIDENCES,
+  MEMORY_SOURCE_KINDS,
+  SCHEMA_VERSION,
+} from "./memory/index.js";
+export type {
+  MemoryCategory,
+  MemoryConfidence,
+  MemoryInput,
+  MemoryListFilters,
+  MemoryPatch,
+  MemoryRecord,
+  MemorySearchOptions,
+  MemorySourceKind,
+} from "./memory/index.js";
+export {
+  memoryToMarkdown,
+  markdownToMemory,
+  exportToMarkdown,
+  importFromMarkdown,
+} from "./memory/index.js";
 
 export function createAppLogger(): Logger {
   return createLogger("mobile-agent", {

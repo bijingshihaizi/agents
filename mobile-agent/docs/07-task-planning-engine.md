@@ -100,27 +100,38 @@ TaskEngine.summarize()  ← 真实模型总结 + VERDICT（保守判定）
 | 验收项 | 状态 | 证据 |
 |--------|------|------|
 | 引擎代码 + 执行控制 | **PASS（代码 + 单测）** | 上表 13 项单测 + 全量 117/117，三重护栏/授权/判定/摘要全部覆盖 |
-| 真实模型规划 + 执行链路 | **PASS（真实模型，结构）** | `dev-task --plan` 与 `tests/task-real-model.test.ts`：真实模型出计划→真 MCP 调用→读回真实结果→模型判定；设备离线时如实 `device_offline`/`NOT_ACHIEVED`，不造假 |
-| 实机 3 个多步骤任务（真实手机） | **PENDING DEVICE TEST** | 需手机 `phone-runtime/bridge.js` 在线（2026-12-18 探针 `registered=false/online=false`，手机未连）；用 `npm run dev:task -- --task="..." --plan --approve` 跑 T1/T2/T3（见 §6 实机清单）转 PASS |
+| 真实模型规划 + 执行链路 | **PASS（真实模型，实机）** | 实机 V7#1~#3（2026-12-18 03:12–03:15，手机在线）：真实模型三次出计划 + 真 MCP 调用 + 真实手机执行 + 真实结果回流；设备离线时的结构层证据见 `tests/task-real-model.test.ts`（如实 `device_offline`/`NOT_ACHIEVED`，不造假） |
+| 实机 3 个多步骤任务（真实手机） | **2 PASS + 1 部分 PASS（V7#2 达成度判定待 429 恢复重跑）** | V7#1 **PASS（实机）**：launch_app 设置 + get_app_state 均 succeeded，用户目视确认；V7#3 **PASS（实机）**：6 步全 succeeded，模型判定 ACHIEVED，退出码 0；V7#2 **多步骤执行 PASS**（8 步真实执行，浏览器 + 搜索页真实打开），末轮模型遇 Agnes 429 速率限制 → model_error/UNKNOWN，达成度判定 **PENDING DEVICE TEST**（429 恢复后 `npm run dev:task -- --task="打开浏览器，搜索关键词 X，把结果告诉我" --plan` 重跑即闭环） |
 
-> 诚实边界：本子任务**代码与测试全部 PASS 且已实跑真实模型**；"3 个真实多步骤手机操作任务"的**实机执行**依赖手机在线，当前环境手机未连，故标记 PENDING DEVICE TEST，不虚报完成。
+> 诚实边界：本子任务**代码与测试全部 PASS，且 3 个实机多步骤任务已于 2026-12-18 在手机在线时执行**（记录见 §6「实机验证记录」）：V7#1/V7#3 全链路达成（模型判定 ACHIEVED / 用户目视确认）；V7#2 多步骤真实执行达成（搜索页打开），但末轮模型请求遇 Agnes 免费层 429 速率限制，引擎如实 model_error/UNKNOWN、未伪造成功——该任务的**达成度判定**保留 PENDING DEVICE TEST，待 429 恢复后重跑闭环。
 
 ## 6. 实机测试报告 / 待验证清单（V7）
+
+### 实机验证记录（2026-12-18 03:12–03:15，手机 HUAWEI SEA-AL00 @ sea-al00 在线，桥接 8130 同进程）
+| 编号 | 命令 | 关键事实 | 定案 |
+|------|------|---------|------|
+| V7#1 | `dev:task --task="打开设置应用并确认在前台" --plan --approve` | 真实模型 3 步计划；高风险授权门在 `phone_launch_app` 处**暂停**后自动放行（policy=auto）；`launch_app(com.android.settings)` taskId 06c63462 **succeeded**；`get_app_state` taskId c3d1816c **succeeded**；用户目视确认设置页打开 | **PASS（实机）** |
+| V7#2 | `dev:task --task="打开浏览器，搜索关键词 X，把结果告诉我" --plan` | 真实模型 6 步计划；执行 8 步：`launch_app(com.android.chrome)` 失败（`launch_unavailable: VERIFY#17`，本机无 Chrome 包/启动 API 限制）→ 模型改 `name:"Chrome"` 再失败 → 改 `name:"浏览器"` **成功**（华为浏览器 com.huawei.browser）；`get_ui_tree`×2（92/78 节点）+ `click(540,2200)` + `click(540,170)` 全 **succeeded**；搜索/地址栏页已打开（模型结论"点击搜索框并输入 X"）；随后模型请求遇 **Agnes 429 免费层速率限制** → `stopReason: model_error`，判定 `UNKNOWN`，`success=false`，**引擎如实未伪造成功** | **多步骤执行 PASS；达成度判定 PENDING（429 恢复后重跑）** |
+| V7#3 | `dev:task --task="连续多步：点 A、等 B、返回、再确认" --plan` | 真实模型 6 步计划；`click(100,100)` / `wait 2000` / `get_screenshot`（434,265 字节 verified）/ `back` / `wait 1000` / `get_screenshot`（145,756 字节 verified）**6 步全 succeeded**；`stopReason: completed`；模型总结 `VERDICT: ACHIEVED`（原文逐条核对 6 步）；退出码 0 | **PASS（实机）** |
+
+> 实机关键结论：① 任务规划模块在真实模型 + 真实手机上三次全部产出可用计划；② 执行控制模块的护栏（步数/循环/熔断）在本轮**未被误触发**（真实任务自然收敛），高风险授权门在 V7#1 真实暂停过一次；③ 失败重试：V7#2 中模型对 `launch_unavailable` 自主换参重试 2 次后改道成功（非盲目重复同一调用）；④ 诚实性：429 外部故障如实落 `model_error` + `UNKNOWN`，未转为伪造成功。
 
 实机入口（手机 `bridge.js` 在线 + `npm run dev:task` 起的同进程桥接）：
 
 | 编号 | 任务（自然语言） | 预期 | 状态 |
 |------|------------------|------|------|
-| V7#1 | `--task="打开设置应用并确认在前台"` `--plan --approve` | 计划含 `phone_launch_app` + `phone_get_app_state`；真机执行→判 `ACHIEVED` | **PENDING DEVICE TEST** |
-| V7#2 | `--task="打开浏览器，搜索关键词 X，把结果告诉我"` `--plan` | 多步：launch→input/点击搜索→读取→总结；业务判定 | **PENDING DEVICE TEST** |
-| V7#3 | `--task="连续多步：点 A、等 B、返回、再确认"` `--plan` | 步数/循环/失败护栏不被触发时正常收敛；重复失败则 `failure_circuit`/`loop_detected` 如实终止 | **PENDING DEVICE TEST** |
+| V7#1 | `--task="打开设置应用并确认在前台"` `--plan --approve` | 计划含 `phone_launch_app` + `phone_get_app_state`；真机执行→判 `ACHIEVED` | **PASS（实机 2026-12-18 03:12，taskId 06c63462/c3d1816c；用户目视确认设置页打开）** |
+| V7#2 | `--task="打开浏览器，搜索关键词 X，把结果告诉我"` `--plan` | 多步：launch→input/点击搜索→读取→总结；业务判定 | **多步骤执行 PASS（实机 2026-12-18 03:13，8 步真实执行：2 次 launch 失败如实上报→换名成功→ui_tree×2+click×2 全 succeeded，搜索页已打开）；任务达成度判定 PENDING DEVICE TEST（末轮模型请求遇 Agnes 429 速率限制，`model_error`/UNKNOWN，如实未伪造成功；429 恢复后重跑闭环）** |
+| V7#3 | `--task="连续多步：点 A、等 B、返回、再确认"` `--plan` | 步数/循环/失败护栏不被触发时正常收敛；重复失败则 `failure_circuit`/`loop_detected` 如实终止 | **PASS（实机 2026-12-18 03:14，6 步全 succeeded，`completed` + 模型判定 `ACHIEVED`，退出码 0）** |
 
 实机已发生的**结构证据**（手机离线，2026-12-18）：
 - `dev-task --plan --task="查询前台应用" --max-steps=4`：真实模型 1 步计划；`get_app_state` 经真 MCP 落到桥接 → `device_offline`；模型总结 `VERDICT: NOT_ACHIEVED`（原文指出设备离线）；退出码 1（**未伪造成功**）。
 - `tests/task-real-model.test.ts`（opt-in）：`task planned {steps:1, goal:"Determine the name of the app currently in the foreground..."}`；两次 `get_app_state` 均 `device not registered`（模型诚实重试后放弃）；1/1 PASS（17.3s）。
 
 ## 7. 已知问题与风险
-- **手机未连**：V7#1~#3 实机执行待手机在线；结构层（真实模型 + 真 MCP + 桥接离线诚实报告）已实跑通过。
+- **Agnes 免费层 429 速率限制（V7#2 末轮，2026-12-18 03:14）**：模型端点 http://127.0.0.1:8317/v1 在 V7#2 最后一轮模型请求返回 429（API rate limit for free users），引擎如实 model_error + 判定 UNKNOWN（诚实未伪造成功）。属外部配额限制，非引擎缺陷；配额恢复后重跑 V7#2 即闭环（命令见 §6）。高频连跑（03:12–03:14 三次 dev-task）更易触发。
+- **launch_app 按包名启动受限（V7#2 实机，VERIFY#17 已知项复现）**：com.android.chrome 与 name Chrome 均 launch_unavailable（本 Auto.js 6 构建 + 该机器无对应启动路径）；name 浏览器 可启动华为浏览器（com.huawei.browser）。模型自主换参改道成功——属引擎「按结果调整」的正面证据；浏览器类任务建议文案直接指定可启动名（如「浏览器」）。
+- **手机未连（历史状态，已于 2026-12-18 03:12 起解除）**：V7 实机验证时手机 sea-al00 在线，三轮记录见 §6。
 - **规划是咨询性的**：`planForModel` 只是 system-prompt 片段；真正下一步仍由模型据真实结果决定（符合任务书"不得写死手机操作逻辑"）。若模型偏离计划而仍成功，属正常；计划命中率高则更稳。
 - **判定依赖模型**：`VERDICT` 由真实模型判；离线/失败会判 `NOT_ACHIEVED/UNKNOWN`（保守），不会误判 `ACHIEVED`。模型不可用时退回确定性摘要（`summarySource:"fallback"`，判定固定 `UNKNOWN`，不虚报）。
 - **`deviceStatus().port` 打印为 undefined**（`probe` 观察）：`BridgeServer` 未把绑定端口回填该字段；不影响功能（桥接确在 8130 监听），记录在案，留待子任务 10（可观察性）统一处理。
@@ -141,3 +152,4 @@ TaskEngine.summarize()  ← 真实模型总结 + VERDICT（保守判定）
 - `docs/PROJECT_STATUS.md`（本子任务状态）
 
 > 说明：子任务 06 的 `src/agent/index.ts`（`MobileAgent` 对话循环）未改动；07 为**并行扩展**（planner/executor），二者共用 `ModelRuntime`/`McpPhoneTools`/MCP 服务契约。
+

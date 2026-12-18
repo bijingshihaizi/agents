@@ -19,11 +19,23 @@ import type { AssistantMessage, TextContent, ToolCall } from "@earendil-works/pi
 import type { ModelRuntime } from "./model.js";
 import type { McpPhoneTools } from "./mcp-tools.js";
 import { buildAgentSystemPrompt, type BuildSystemPromptOptions } from "./system-prompt.js";
+import type { MemoryStore } from "../memory/store.js";
+import type { MemoryCategory } from "../memory/types.js";
 
 export interface MobileAgentOptions {
   model: ModelRuntime;
   mcpTools: McpPhoneTools;
   systemPromptOptions?: BuildSystemPromptOptions;
+  /**
+   * Optional long-term memory (subtask 08). When set, every user turn
+   * retrieves task-relevant memories (bounded, FTS-ranked — never the
+   * full history) and injects them as an additional system message.
+   */
+  memoryStore?: MemoryStore;
+  /** Categories searched for the memory block (default: all). */
+  memoryCategories?: MemoryCategory[];
+  /** Max memories injected per turn (default 8). */
+  memoryLimit?: number;
 }
 
 export interface AgentTurn {
@@ -46,11 +58,17 @@ export class MobileAgent {
   private readonly model: ModelRuntime;
   private readonly mcp: McpPhoneTools;
   private readonly toolsPromise: Promise<AgentTool[]>;
+  private readonly memoryStore: MemoryStore | undefined;
+  private readonly memoryCategories: MemoryCategory[] | undefined;
+  private readonly memoryLimit: number | undefined;
 
   constructor(opts: MobileAgentOptions) {
     this.model = opts.model;
     this.mcp = opts.mcpTools;
     this.toolsPromise = opts.mcpTools.tools();
+    this.memoryStore = opts.memoryStore;
+    this.memoryCategories = opts.memoryCategories;
+    this.memoryLimit = opts.memoryLimit;
 
     this.agent = new Agent({
       initialState: {
@@ -102,6 +120,23 @@ export class MobileAgent {
             "for a custom provider); no model call was made and no reply was fabricated."
           : "model configured check returned false; aborting to avoid a half-verified state.";
       return { reply: "", toolCalls: [], blocked: true, blockedReason: reason };
+    }
+
+    // Subtask 08: task-relevant memory for this turn. Bounded and
+    // FTS-ranked; empty store / no matches => block is "" => nothing
+    // appended (no context pollution). One system message per user
+    // turn — the full history is NEVER injected.
+    if (this.memoryStore) {
+      const block = this.memoryStore.contextBlockFor([text], {
+        categories: this.memoryCategories,
+        limit: this.memoryLimit,
+      });
+      if (block) {
+        this.agent.state.messages = [
+          ...this.agent.state.messages,
+          { role: "system", content: block, timestamp: Date.now() },
+        ];
+      }
     }
 
     const calls: AgentTurn["toolCalls"] = [];

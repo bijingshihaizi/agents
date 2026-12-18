@@ -1,13 +1,15 @@
 # Mobile Agent 项目状态（PROJECT_STATUS）
 
 > 维护规则：仅依据实际代码与测试证据更新，不虚报、不删除历史。
-> 最近更新：2026-12-18（Asia/Shanghai），**子任务 07 交付：Agent 任务规划与执行引擎（任务规划模块 + 执行控制模块 + 结果总结）代码 + 13/13 单测 + opt-in 真实模型测试 1/1 PASS（结构层，设备离线时如实 device_offline / NOT_ACHIEVED）+ 117/117 全量回归 PASS；实机 3 个多步骤任务 = PENDING DEVICE TEST（手机未连）**：Pi Core 集成（src/agent/）代码 + 104/104 单测 + opt-in 真实模型测试 2/2 PASS（端点 http://127.0.0.1:8317/v1，agnes-3.0-flash，AGNES_API_KEY）+ 工具调用测试 PASS；6 项验收全部 PASS，其中 V6#2 工具调用落真实手机已 PASS（2026-12-18 `dev:agent:bridge` 实机 launch_app succeeded，用户目视确认设置页打开）**
+> 最近更新：2026-12-18（Asia/Shanghai），**子任务 08 Memory 记忆系统 代码交付 + 39/39 新增单测（memory-store 33 + memory-agent 6）+ 全量 156/156 回归 PASS + `memory:demo` 持久化/相关性/秘密拒绝实跑通过**（详见 docs/08-memory-system.md）
+> 历史：子任务 07 实机验证回填：V7#1（打开设置确认前台）PASS、V7#3（点A→等B→返回→再确认，6 步全 succeeded）PASS；V7#2（打开浏览器搜索 X）多步骤执行 PASS（8 步真实执行、搜索页打开），末轮模型遇 Agnes 免费层 429 速率限制 → 达成度判定保留 PENDING（429 恢复后重跑闭环）**：Pi Core 集成（src/agent/）代码 + 104/104 单测 + opt-in 真实模型测试 2/2 PASS（端点 http://127.0.0.1:8317/v1，agnes-3.0-flash，AGNES_API_KEY）+ 工具调用测试 PASS；6 项验收全部 PASS，其中 V6#2 工具调用落真实手机已 PASS（2026-12-18 `dev:agent:bridge` 实机 launch_app succeeded，用户目视确认设置页打开）**
+> 历史：子任务 07 代码交付 + 13/13 单测 + 117/117 全量回归（2026-12-18 上午）；同日 03:12–03:15 实机 V7#1~#3 三轮（详见 docs/07-task-planning-engine.md §6 与下方实机记录）
 > 历史：子任务 06 完成 + 模型端点配置实跑通过（2026-12-17）—— 详见 docs/06-pi-core-integration.md
 > 历史：子任务 05 完成：MCP Server（10 工具 + stdio 服务）代码 + 89/89 单测 + 实机 10/10 工具全部 PASS（V5#1~#10）
 > 历史：子任务 04 收口 代码 + 78/78 单测 + 实机回归 V4#1~#5 全部 PASS（2026-12-17 10:02 echo / reconnect:check / cancel:check 三轮铁证）
 
 ## 当前项目版本
-- `mobile-agent@0.7.0`（package.json；0.1.0 → 0.2.0 → 0.3.0 → 0.4.0 → 0.5.0 → 0.6.0 → 0.7.0 对应子任务 01/02/03/04/05/06/07 交付）
+- `mobile-agent@0.8.0`（package.json；0.1.0 → 0.2.0 → 0.3.0 → 0.4.0 → 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0 对应子任务 01/02/03/04/05/06/07/08 交付）
 
 ## 任务完成度
 - **已完成：子任务 01（项目骨架与依赖验证）**
@@ -30,7 +32,14 @@ ode --check` 通过；**实机回归 V4#1~#5 全部 PASS（2026-12-17 10:02–10
   - 设备离线 → `device_offline` 明确错误；工具调用日志（created/terminal，token 脱敏）
   - `scripts/run-mcp-stdio.ts`（stdio MCP 服务，同进程挂 Bridge）+ `scripts/dev-mcp.ts`（实机逐工具验收）
   - 全部 PC 侧自动化测试 89/89 PASS；MCP 协议链路（initialize/tools/list）实探通过；**实机 V5#1~#9 已 PASS（2026-12-17 round-4 10/10），V5#10 日志机制 PASS（logs/dev-mcp.log），全量实机日志记录待下次实机跑**
-- 未完成：子任务 08 ~ 12
+- **已完成：子任务 08（Memory 记忆系统）— 代码交付 2026-12-18**
+  - SQLite（`node:sqlite` 内置，零新增依赖）+ Markdown，4 类记忆（profile/project/experience/session）
+  - `MemoryStore`：写入/查询/更新/删除/按类别检索/FTS5 相关性检索/有界上下文注入/秘密拦截
+  - 可信度（verified/inferred/unverified）+ 来源记录；任务成功=verified、失败=inferred
+  - Agent 集成（加法）：`TaskEngine`/`MobileAgent` 可选 `memoryStore`，执行前注入相关记忆、执行后写 session 记忆
+  - 新增 39 项单测（memory-store 33 + memory-agent 6），全量回归 **156/156 PASS**；`dev-memory` 实跑持久化/相关性/秘密拒绝
+  - 交付物 `docs/08-memory-system.md`（数据库结构文档 + 测试报告）
+- 未完成：子任务 09 ~ 12
 - **已完成：子任务 06（Pi Core 集成）— 代码交付 2026-12-17**
   - `src/agent/`：`model.ts`（模型运行时：内置 catalog / 自定义 OpenAI 兼容 provider，复用 pi-ai，不重造协议适配器）、`mcp-tools.ts`（真 MCP Client 桥到 Pi AgentTool）、`system-prompt.ts`（Agent 系统提示，不写死手机步骤）、`index.ts`（`MobileAgent` 门面：工具识别 + 对话循环 + 连续对话 + 诚实 BLOCKED）
   - 全部 PC 侧自动化测试 104/104 PASS；工具调用测试（真 MCP 协议）PASS；**真实模型调用 PASS（端点 127.0.0.1:8317/v1 实跑）+ 实机工具调用落真实手机 PASS（2026-12-18 `dev:agent:bridge` launch_app succeeded）** —— 子任务 06 全闭环
@@ -258,6 +267,8 @@ pm run cancel:check -- --ms=30000` | wait 跑完迟到回传 | `软取消 soft=t
 | 回归 click 参数（引号坑） | `--params={"x":540,"y":1000}`（cmd 直写） | `invalid_params: expected object`（参数被 shell 变字符串） | `FINAL status=failed error:"invalid_params: expected object"` | **非 bug**：Windows cmd 吃引号；已提供 `params-click.json` + `--params-file` 绕开；参数校验按设计正确拒绝 |
 
 ## 已知问题与风险
+- **（2026-12-18 实机回填）Agnes 免费层 429 速率限制**：V7#2 末轮模型请求 429（"API rate limit for free users"）；引擎如实 `model_error`，非缺陷。高频连跑（03:12–03:14 三轮）易触发；V7#2 达成度判定待配额恢复重跑。
+- **（2026-12-18 实机回填）`launch_app` 按包名受限（VERIFY#17 复现）**：`com.android.chrome`/name「Chrome」`launch_unavailable`；name「浏览器」可启动华为浏览器（com.huawei.browser）。浏览器类任务建议文案直接指定可启动名。
 - **`get_ui_tree` 长动作 30s 任务超时（子任务 05/06 同源已知缓解项）**：手机 dump 全 UI 树在密集页面慢于默认
   `MA_TASK_TIMEOUT_MS=30000`，且手机长动作期间不发心跳 → PC 判离线。实机证据：2026-12-18 V6#2 记录第 4 步
   （taskId d3532e8c timeout）。缓解：`dev-agent --tool-timeout=90000` / `dev-mcp --timeout` 拉长预算 + 长动作期间
@@ -277,6 +288,73 @@ pm run cancel:check -- --ms=30000` | wait 跑完迟到回传 | `软取消 soft=t
   2026-12-17 16:39:46）：幂等仍有效（内存内），但跨重启持久化未生效。不影响子任务 05 验收，
   记录在案；若需磁盘缓存可另行排查 Auto.js 工作目录写权限（04 的 V4#3 当时为 disk 模式，本次疑似
   缓存文件损坏或被 Auto.js 清理，需要时再看手机侧日志）。
+
+
+## 已完成：子任务 08（Memory 记忆系统）— 代码交付 2026-12-18
+- 技术方案 **SQLite + Markdown**（子任务书 08），第一版**不引入向量数据库**；零新增第三方依赖，
+  用 Node 22.23.5 内置 `node:sqlite`（`DatabaseSync`）+ SQLite 3.54.1 内置 FTS5 / JSON1（均实测可用）。
+- 模块 `src/memory/`：
+  - `types.ts`（4 类记忆 + 可信度 verified/inferred/unverified + 来源枚举 + 检索/过滤选项）
+  - `schema.ts`（`memories` / `memories_fts`(FTS5 contentless + 触发器自动同步) / `memory_meta`，WAL）
+  - `store.ts`（`MemoryStore`：add/update/delete/list/count/search/retrieveForContext/contextBlockFor；
+    秘密拦截走 `secrets.ts`；`renderContextBlock` 有界渲染）
+  - `secrets.ts`（`detectSecrets` 规则 + 熵；`MemorySecretDetectedError`；写路径命中即拒绝，不回显秘密值）
+  - `markdown.ts`（`memoryToMarkdown`/`markdownToMemory`/`exportToMarkdown`/`importFromMarkdown`，external_id 幂等）
+  - `index.ts`（`openMemoryStore`/`defaultMemoryDbPath` + 公共再导出）
+- Agent 集成（对 06/07 **加法**，不破坏既有行为；不配置 memoryStore 时字节等价于子任务 07）：
+  - `src/agent/memory-integration.ts`（`memoryContextForTask` 有界相关记忆块；`recordSessionMemory` 任务后写 session 记忆）
+  - `src/agent/executor.ts`（`TaskEngineOptions` +memoryStore/memoryCategories/memoryLimit；执行前注入 system prompt、执行后写 session）
+  - `src/agent/index.ts`（`MobileAgentOptions` +同组字段；每用户回合一 system 消息注入相关记忆，空块不注入）
+- 配置：`src/config` + `.env.example` + `MA_MEMORY_DB`（默认 `<dataDir>/memory/memory.db`）
+- 演示脚本 `scripts/dev-memory.ts`（`npm run memory:demo`，退出码 0/1/2）
+- **测试**：`tests/memory-store.test.ts`(33) + `tests/memory-agent.test.ts`(6) = 39 项；全量回归 **156/156 PASS**（07 的 117 + 39）。
+- 交付物 `docs/08-memory-system.md`（数据库结构文档 + 测试报告 + 边界说明）；`package.json` 0.7.0 → 0.8.0。
+
+### 子任务 08 验收项（对照子任务书 §验收标准）
+| 验收项 | 状态 | 证据 |
+|--------|------|------|
+| 1. 重启程序后记忆仍然存在 | **PASS（代码）** | `memory-store.test.ts` restart persistence（close+reopen 同一 db 文件）+ `memory:demo` 实跑 |
+| 2. 能查询指定类别记忆 | **PASS（代码）** | `list({category})`/`list({categories})`/`count({category})` 用例 |
+| 3. 能修改和删除记忆 | **PASS（代码）** | `update`（version+1/updatedAt/external_id）/`delete`（true 一次、false 二次 no-op）用例 |
+| 4. Agent 能读取与当前任务相关的记忆 | **PASS（代码）** | `memory-agent.test.ts`：TaskEngine/MobileAgent 注入相关记忆 + 记录 session；`search`/`retrieveForContext` 排序用例 |
+| 5. 不相关记忆不会大量污染上下文 | **PASS（代码）** | “context block bounded”：100 条记忆时注入块 ≤4000 字符、条数受 limit 约束；空/无匹配块为 "" |
+
+### 子任务 08 附加约束落实
+- 不把全量历史对话注入模型（有界相关性注入）— **PASS（代码）**
+- 按任务相关性检索（FTS5 rank，scanLimit 有界）— **PASS（代码）**
+- 未验证信息标 inferred（任务失败/未达成=inferred，成功=verified）— **PASS（代码，recordSessionMemory + 测试）**
+- 用户明确要求删除的记忆支持删除（`delete`）— **PASS（代码）**
+- 密码/Token 等秘密不写入普通记忆（add/update/Markdown 导入三处拒绝）— **PASS（代码，MemorySecretDetectedError + 测试）**
+
+### 子任务 08 代码测试（全部实际执行 2026-12-18，本机 Node v22.23.5）
+| 命令 | 结果 | 退出码 |
+|------|------|--------|
+| `npx tsc -p tsconfig.json --noEmit` | 0 错误 | 0 |
+| `npm test`（全量 19 文件，17 执行 + 2 opt-in 跳过） | **156/156 passed**（较 07 的 117 新增 memory-store 33 + memory-agent 6） | 0 |
+| `npx vitest run tests/memory-store.test.ts` | **33/33 passed** | 0 |
+| `npx vitest run tests/memory-agent.test.ts` | **6/6 passed** | 0 |
+| `npx tsx scripts/dev-memory.ts`（=`npm run memory:demo`） | 持久化/相关性/上下文有界/秘密拒绝/Markdown 往返 全过，`ALL OK` | 0 |
+
+> 诚实边界：子任务 08 为**纯代码/单测/结构层**验证；记忆系统本身不依赖手机实机（注入是 prompt 侧纯文本增量，
+> 不影响已通过的 06/07 实机工具链路），故本任务**无 PENDING DEVICE TEST**。已知限制（中文自由文本相关性依赖
+> 记忆体/标签含相同汉字串、秘密检测为启发式非完备、scanLimit 只看最新 N 行）如实记录在 docs/08-memory-system.md §10。
+
+## 本次（子任务 08）修改文件
+- 新增：
+  - `src/memory/types.ts`、`src/memory/schema.ts`、`src/memory/store.ts`、`src/memory/secrets.ts`、`src/memory/markdown.ts`
+  - `src/memory/index.ts`（替换原占位注释，改为公共 API + 再导出）
+  - `src/agent/memory-integration.ts`
+  - `tests/memory-store.test.ts`（33）、`tests/memory-agent.test.ts`（6）
+  - `scripts/dev-memory.ts`（`npm run memory:demo`）
+  - `docs/08-memory-system.md`（数据库结构文档 + 测试报告 + 边界说明）
+- 修改：
+  - `src/agent/executor.ts`（TaskEngine +memoryStore 注入/记录，加法）
+  - `src/agent/index.ts`（MobileAgent +memoryStore 每回合注入，加法）
+  - `src/config/index.ts`（`MobileAgentConfig.memoryDb` + `MA_MEMORY_DB` 解析）
+  - `src/index.ts`（导出 memory 公共 API；Memory 不再标占位）
+  - `.env.example`（+MA_MEMORY_DB 说明块）
+  - `package.json`（0.7.0 → 0.8.0；脚本 +`memory:demo`）
+  - `docs/PROJECT_STATUS.md`（本文件）
 
 ## 当前技术架构 & 变更记录
 - Agent Core：Pi Core = `@earendil-works/pi-agent-core` + `pi-ai` v1.10.0（Node >=22.19.0）
@@ -454,18 +532,28 @@ pm run test:phone-actions` 做端到端回归（02/03 已有实机记录，04 �
 - **实机验收入口** `scripts/dev-task.ts`（退出码 0/1/3）；`package.json` +`dev:task`/`test:task`，0.6.0 → 0.7.0。
 - **测试**：`tests/task-planner.test.ts`(4) + `tests/task-executor.test.ts`(9) + opt-in `tests/task-real-model.test.ts`(1, `MA_TASK_REAL_TEST=1`) = 13 项；全量回归 **117/117 PASS**（06 的 104 + 07 新增 13）。
 - **真实模型实跑（结构层，手机离线）**：`dev-task --plan` 真实模型出 1 步计划 → `get_app_state` 经真 MCP 落到桥接 → 如实 `device_offline` → 模型总结 `VERDICT: NOT_ACHIEVED`（退出码 1，**未伪造成功**）；`tests/task-real-model.test.ts` 1/1 PASS（17.3s）。
-- **实机 3 个多步骤任务 = PENDING DEVICE TEST（V7#1~#3，见 docs/07 §6）**：需手机 `phone-runtime/bridge.js` 在线（2026-12-18 探针 `registered=false/online=false`，手机未连）。
+- **实机 3 个多步骤任务 = V7#1/V7#3 PASS，V7#2 部分 PASS（2026-12-18 03:12–03:15 实机回填，见下方实机记录）**：V7#1 打开设置确认前台（launch_app+get_app_state 真实 succeeded，用户目视确认）；V7#3 连续多步 6 步全 succeeded（模型判 ACHIEVED，退出码 0）；V7#2 打开浏览器搜索 X 多步骤真实执行达成（launch 两次失败如实上报→换 name「浏览器」成功→ui_tree×2+click×2 全 succeeded，搜索页打开），末轮模型请求遇 **Agnes 429 免费层速率限制** → `model_error`/判定 `UNKNOWN`/`success=false`（引擎如实未伪造成功），**达成度判定保留 PENDING DEVICE TEST，429 恢复后重跑即闭环**。
 - 子任务 06 的 `MobileAgent` 对话循环**未改动**；07 为并行扩展（planner/executor），共用 `ModelRuntime`/`McpPhoneTools`/MCP 契约。交付物 `docs/07-task-planning-engine.md`。
+
+### 子任务 07 实机验证记录（2026-12-18 03:12–03:15，手机 HUAWEI SEA-AL00 @ sea-al00 在线，桥接 8130 同进程，真实模型端点 127.0.0.1:8317/v1）
+| 编号 | 命令 | 关键事实 | 定案 |
+|------|------|---------|------|
+| V7#1 | `dev:task --task="打开设置应用并确认在前台" --plan --approve` | 真实模型 3 步计划；高风险授权门在 `phone_launch_app` 处**暂停**后自动放行（policy=auto）；`launch_app(com.android.settings)`（taskId 06c63462）→ delivered/started/succeeded；`get_app_state`（taskId c3d1816c）succeeded；用户目视确认设置页打开 | **PASS** |
+| V7#2 | `dev:task --task="打开浏览器，搜索关键词 X，把结果告诉我" --plan` | 真实模型 6 步计划；执行 8 步：`launch_app(com.android.chrome)` 失败（`launch_unavailable: VERIFY#17`，如实上报）→ 模型改 `name:"Chrome"` 再失败 → 改 `name:"浏览器"` **成功**（华为浏览器 com.huawei.browser）；`get_ui_tree`×2（92/78 节点）+ `click(540,2200)` + `click(540,170)` 全 succeeded；搜索/地址栏页已打开（模型结论"点击搜索框并输入 X"）；随后模型请求遇 **Agnes 429 免费层速率限制** → `stopReason: model_error`、判定 `UNKNOWN`、`success=false`、退出码 1（**如实未伪造成功**） | **多步骤执行 PASS；达成度判定 PENDING（429 恢复后重跑）** |
+| V7#3 | `dev:task --task="连续多步：点 A、等 B、返回、再确认" --plan` | 真实模型 6 步计划；`click(100,100)` / `wait 2000` / `get_screenshot`（434,265 字节 verified）/ `back` / `wait 1000` / `get_screenshot`（145,756 字节 verified）**6 步全 succeeded**；`stopReason: completed`；模型总结逐条核对 6 步后判 `ACHIEVED`；退出码 0 | **PASS** |
+
+实机关键结论：① 任务规划模块在真实模型 + 真实手机上三次全部产出可用计划；② 执行控制护栏（步数/循环/熔断）本轮**未被误触发**（真实任务自然收敛），高风险授权门在 V7#1 真实暂停过一次；③ 失败重试：V7#2 中模型对 `launch_unavailable` 自主换参重试 2 次后改道成功（**非盲目重复同一失败调用**，符合子任务书限制）；④ 诚实性：外部 429 故障如实落 `model_error`+`UNKNOWN`，未转伪造成功。
 
 ## 待实机验证项目（子任务 07，PENDING DEVICE TEST，见 docs/07-task-planning-engine.md §6）
 | 编号 | 任务 | 状态 |
 |------|------|------|
-| V7#1 | `dev-task --task="打开设置应用并确认在前台" --plan --approve` | PENDING DEVICE TEST（手机在线时转 PASS） |
-| V7#2 | `dev-task --task="打开浏览器，搜索关键词 X，把结果告诉我" --plan` | PENDING DEVICE TEST |
-| V7#3 | `dev-task --task="连续多步：点 A、等 B、返回、再确认" --plan`（护栏不被误触发则收敛；重复失败则 `failure_circuit`/`loop_detected` 如实终止） | PENDING DEVICE TEST |
+| V7#1 | `dev-task --task="打开设置应用并确认在前台" --plan --approve` | **PASS（实机 2026-12-18 03:12，taskId 06c63462/c3d1816c；用户目视确认设置页打开）** |
+| V7#2 | `dev-task --task="打开浏览器，搜索关键词 X，把结果告诉我" --plan` | **多步骤执行 PASS（实机 2026-12-18 03:13，8 步真实执行）；达成度判定 PENDING（末轮 Agnes 429 速率限制，429 恢复后重跑闭环）** |
+| V7#3 | `dev-task --task="连续多步：点 A、等 B、返回、再确认" --plan` | **PASS（实机 2026-12-18 03:14，6 步全 succeeded，模型判定 ACHIEVED，退出码 0）** |
 
 > 子任务 07 代码/单测/真实模型结构层全部 PASS；「3 个真实多步骤手机操作任务」的**实机执行**依赖手机在线，当前未连，如实标记 PENDING DEVICE TEST，不虚报完成。
 
 ## 下一项允许执行的任务
-- **子任务 08：Memory 记忆系统**（需用户明确下达指令后开始；本阶段已停止；前置 07 已交付）
-- （子任务 07 已交付代码 + 117/117 单测 + 真实模型结构层实跑；实机 V7#1~#3 待手机在线执行后转 PASS）
+- **子任务 09：Skills 技能系统**（需用户明确下达指令后开始；前置 08 已交付）
+- （子任务 07 已交付代码 + 117/117 单测 + 实机 V7#1/V7#3 PASS、V7#2 多步骤执行 PASS；**唯一遗留：V7#2 达成度判定待 Agnes 429 恢复后重跑 `npm run dev:task -- --task="打开浏览器，搜索关键词 X，把结果告诉我" --plan` 闭环，非阻塞项**）
+- （子任务 08 已交付代码 + 39/39 新增单测 + 全量 156/156 回归 PASS + `memory:demo` 持久化/相关性/秘密拒绝实跑通过；纯代码/结构层，无实机依赖）

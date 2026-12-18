@@ -36,6 +36,8 @@ import type { ModelRuntime } from "./model.js";
 import type { McpPhoneTools } from "./mcp-tools.js";
 import { buildAgentSystemPrompt, type BuildSystemPromptOptions } from "./system-prompt.js";
 import { TaskPlanner, assistantText, type TaskPlan, type TaskUnderstanding } from "./planner.js";
+import type { MemoryStore } from "../memory/store.js";
+import { memoryContextForTask, recordSessionMemory } from "./memory-integration.js";
 import type { Logger } from "../logger/index.js";
 
 export type TaskStopReason =
@@ -103,6 +105,12 @@ export interface TaskEngineOptions {
   planner?: TaskPlanner;
   systemPromptOptions?: BuildSystemPromptOptions;
   logger?: Logger;
+  /** Optional long-term memory store (subtask 08). */
+  memoryStore?: MemoryStore;
+  /** Categories searched when building the memory context block (default: all). */
+  memoryCategories?: import("../memory/types.js").MemoryCategory[];
+  /** Max memories injected into the prompt (default 8). */
+  memoryLimit?: number;
 }
 
 export class TaskEngine {
@@ -111,6 +119,9 @@ export class TaskEngine {
   private readonly planner: TaskPlanner | undefined;
   private readonly systemPromptOptions: BuildSystemPromptOptions;
   private readonly logger: Logger | undefined;
+  private readonly memoryStore: MemoryStore | undefined;
+  private readonly memoryCategories: import("../memory/types.js").MemoryCategory[] | undefined;
+  private readonly memoryLimit: number | undefined;
 
   constructor(opts: TaskEngineOptions) {
     this.model = opts.model;
@@ -118,6 +129,9 @@ export class TaskEngine {
     this.planner = opts.planner;
     this.systemPromptOptions = opts.systemPromptOptions ?? {};
     this.logger = opts.logger;
+    this.memoryStore = opts.memoryStore;
+    this.memoryCategories = opts.memoryCategories;
+    this.memoryLimit = opts.memoryLimit;
   }
 
   /** Run one task end to end with the execution controls. */
@@ -234,9 +248,20 @@ export class TaskEngine {
       return undefined; // natural scheduling: keep going if there are pending tool results
     };
 
+    // Subtask 08: task-relevant memories (bounded, relevance-ranked) are
+    // injected into the prompt; without a memoryStore this is "" and the
+    // prompt is byte-identical to the subtask-07 version.
+    const memoryBlock = this.memoryStore
+      ? memoryContextForTask(this.memoryStore, taskText, understanding?.goal, {
+          categories: this.memoryCategories,
+          limit: this.memoryLimit,
+        })
+      : "";
+
     const systemPrompt = [
       buildAgentSystemPrompt({ ...this.systemPromptOptions, maxStepsHint: maxSteps }),
       plan ? this.planner!.planForModel(plan) : "",
+      memoryBlock,
       directivesBlock(maxSteps),
     ]
       .filter(Boolean)
@@ -313,7 +338,7 @@ export class TaskEngine {
     );
     const success = run.stopReason === "completed" && verdict === "ACHIEVED";
 
-    return {
+    const result: TaskExecutionResult = {
       taskText,
       understanding,
       plan,
@@ -327,6 +352,20 @@ export class TaskEngine {
       durationMs: Date.now() - started,
       error: run.modelError || undefined,
     };
+
+    // Subtask 08: persist a session-category memory of this task outcome.
+    // success => verified; anything else => inferred (an unverified model
+    // inference must never become high-confidence memory).
+    if (this.memoryStore && run.stopReason !== "blocked_unconfigured") {
+      try {
+        recordSessionMemory(this.memoryStore, result);
+      } catch (e) {
+        this.logger?.warn("session memory write failed; task result is unaffected", {
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
+    }
+    return result;
   }
 
   /** 任务结果总结 — a real model call when configured, else a deterministic fallback. */

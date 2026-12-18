@@ -1,6 +1,6 @@
 {
   "name": "mobile-agent",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Personal phone-operation agent: runs on the PC, drives Auto.js 6 on an Android phone via Pi Core + MCP.",
   "type": "module",
   "main": "dist/index.js",
@@ -26,7 +26,8 @@
     "dev:agent": "tsx scripts/dev-agent.ts",
     "dev:agent:bridge": "tsx scripts/dev-agent.ts --bridge",
     "dev:task": "tsx scripts/dev-task.ts",
-    "test:task": "tsx scripts/dev-task.ts --plan --approve"
+    "test:task": "tsx scripts/dev-task.ts --plan --approve",
+    "memory:demo": "tsx scripts/dev-memory.ts"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "1.10.0",
@@ -39,4 +40,3 @@
     "vitest": "^3.0.0"
   }
 }
-
