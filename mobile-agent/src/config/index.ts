@@ -44,6 +44,14 @@ export interface MobileAgentConfig {
   memoryDb: string | undefined;
   /** Directory holding the Markdown skill files (subtask 09); default <projectRoot>/skills. */
   skillsDir: string | undefined;
+  /** Subtask 11: default cap on total tool calls per agent task. */
+  taskMaxSteps: number;
+  /** Subtask 11: default wall-clock budget (ms) for one agent task. */
+  taskMaxTimeMs: number;
+  /** Subtask 11: directory for the JSONL operation audit log; default <logDir>/audit. */
+  auditDir: string;
+  /** Subtask 11: default TTL (ms) for a pending high-risk authorization request; 0 = no time expiry. */
+  authTtlMs: number;
 }
 
 const projectRoot = path.resolve(process.cwd());
@@ -102,6 +110,10 @@ export function loadConfig(env: Record<string, string> = loadDotEnv()): MobileAg
     traceDir: resolve("MA_TRACE_DIR", env, path.join(projectRoot, "logs", "traces")) as string,
     memoryDb: resolve("MA_MEMORY_DB", env) ?? undefined,
     skillsDir: resolve("MA_SKILLS_DIR", env) ?? undefined,
+    taskMaxSteps: Number.parseInt(resolve("MA_TASK_MAX_STEPS", env, "12") as string, 10),
+    taskMaxTimeMs: Number.parseInt(resolve("MA_TASK_MAX_TIME_MS", env, "600000") as string, 10),
+    auditDir: resolve("MA_AUDIT_DIR", env, path.join(projectRoot, "logs", "audit")) as string,
+    authTtlMs: Number.parseInt(resolve("MA_AUTH_TTL_MS", env, "600000") as string, 10),
   };
 }
 

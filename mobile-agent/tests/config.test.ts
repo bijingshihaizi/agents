@@ -36,6 +36,7 @@ describe("config defaults (no hardcoding)", () => {
   const maKeys = [
     "MA_BRIDGE_HOST", "MA_BRIDGE_PORT", "MA_TASK_TIMEOUT_MS", "MA_DEVICE_OFFLINE_MS",
     "MA_DEVICE_ID", "MA_ACCESS_TOKEN", "MA_MODEL_PROVIDER", "MA_MODEL_ID", "MA_MODEL_BASE_URL", "MA_MODEL_API_KEY", "AGNES_API_KEY",
+    "MA_TASK_MAX_STEPS", "MA_TASK_MAX_TIME_MS", "MA_AUDIT_DIR", "MA_AUTH_TTL_MS",
   ];
   const saved: Record<string, string | undefined> = {};
   beforeAll(() => {
@@ -59,6 +60,11 @@ describe("config defaults (no hardcoding)", () => {
     expect(c.modelProvider).toBe("openai");
     expect(c.modelId).toBe("gpt-4o-mini");
     expect(c.accessToken).toBeUndefined();
+    // Subtask 11 security keys
+    expect(c.taskMaxSteps).toBe(12);
+    expect(c.taskMaxTimeMs).toBe(600000);
+    expect(c.authTtlMs).toBe(600000);
+    expect(c.auditDir.endsWith('audit')).toBe(true);
   });
 
   it("lets environment variables override defaults (nothing hardcoded)", async () => {

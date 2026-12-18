@@ -39,8 +39,17 @@ import { TaskPlanner, assistantText, type TaskPlan, type TaskUnderstanding } fro
 import type { MemoryStore } from "../memory/store.js";
 import type { SkillStore } from "../skills/store.js";
 import { memoryContextForTask, recordSessionMemory } from "./memory-integration.js";
+import { randomUUID } from "node:crypto";
 import { TaskTrace } from "../trace/index.js";
 import type { Logger } from "../logger/index.js";
+import {
+  AuthorizationService,
+  assessCallRisk,
+  canonicalArgs,
+  type SecurityOptions,
+  type AuditRecorder,
+} from "../security/index.js";
+import type { RiskFinding } from "../security/index.js";
 
 export type TaskStopReason =
   | "completed"
@@ -111,6 +120,13 @@ export interface TaskExecutionOptions {
   highRiskTools?: string[];
   /** When provided, a high-risk call is PAUSED here for authorization; false denies. */
   authorize?: (tool: string, args: Record<string, unknown>) => Promise<boolean>;
+  /**
+   * Subtask 11 security context. When set, content-based high-risk calls are
+   * additionally detected, every approval is scoped to this task + the exact
+   * operation, and authorization/decision events are written to the audit log.
+   * Omitted => the engine behaves exactly as of subtask 07.
+   */
+  security?: SecurityOptions;
 }
 
 export interface TaskEngineOptions {
@@ -238,10 +254,29 @@ export class TaskEngine {
       lastSig: "",
       sameCount: 0,
       authorized: new Set<string>(),
+      securityAuthorized: new Set<string>(),
       stopReason: "completed" as TaskStopReason,
       modelError: "",
       steps: [] as ExecutedStep[],
     };
+    // Subtask 11: resolved per-run security context (undefined when not configured).
+    const sec:
+      | {
+          taskId: string;
+          authorization: AuthorizationService;
+          audit?: AuditRecorder;
+          classifier: (tool: string, args: Record<string, unknown>, ctx: { taskText?: string }) => RiskFinding;
+          highRiskTools?: string[];
+        }
+      | undefined = opts.security
+      ? {
+          taskId: opts.security.taskId ?? trace?.taskId ?? randomUUID(),
+          authorization: opts.security.authorization ?? new AuthorizationService(),
+          audit: opts.security.audit,
+          classifier: opts.security.classifier ?? assessCallRisk,
+          highRiskTools: opts.security.highRiskTools,
+        }
+      : undefined;
     const sig = (tool: string, args: Record<string, unknown>) =>
       tool + "|" + JSON.stringify(sortObject(args ?? {}));
 
@@ -278,7 +313,11 @@ export class TaskEngine {
           reason: `${run.consecutiveFailures} consecutive tool failures; stopping to avoid hammering the device.`,
         };
       }
-      if (opts.authorize && highRisk.has(name) && !run.authorized.has(name)) {
+      // Subtask 07 name-set gate. Only active when a Subtask 11 security
+      // context is NOT configured: the security gate supersedes it with
+      // operation-scoped gating (subtask book: an approval must bind a specific
+      // task + operation, not every later operation of the same tool name).
+      if (!sec && opts.authorize && highRisk.has(name) && !run.authorized.has(name)) {
         this.logger?.warn("high-risk tool requires authorization", { tool: name, args });
         const ok = await opts.authorize(name, args);
         if (!ok) {
@@ -290,6 +329,55 @@ export class TaskEngine {
           };
         }
         run.authorized.add(name);
+      }
+      // Subtask 11: content-based high-risk detection + scoped authorization +
+      // audit, layered on top of the name-set gate above. Only flags calls the
+      // name-set did not already clear; binds approval to THIS task + the exact
+      // args (never a blanket grant).
+      const opKey = name + "|" + s;
+      if (sec && !run.securityAuthorized.has(opKey)) {
+        const finding = sec.classifier(name, args, { taskText });
+        const extraHighRisk = sec.highRiskTools?.includes(name) ?? false;
+        if (highRisk.has(name) || finding.risk || extraHighRisk) {
+          const opRef = { taskId: sec.taskId, tool: name, argsSig: canonicalArgs(args) };
+          const req = sec.authorization.request(opRef, {
+            categories: finding.categories,
+            reasons: finding.reasons,
+          });
+          sec.audit?.record("auth.request", {
+            taskId: sec.taskId,
+            tool: name,
+            args,
+            approvalRef: req.requestId,
+            detail: { riskCategories: finding.categories },
+          });
+          this.logger?.warn("high-risk tool requires authorization", {
+            tool: name,
+            task: sec.taskId,
+            risk: finding.categories,
+          });
+          const approved = opts.authorize ? await opts.authorize(name, args) : sec.authorization.isAuthorized(opRef);
+          sec.authorization.decide(req.requestId, approved);
+          sec.audit?.record("auth.decision", {
+            taskId: sec.taskId,
+            tool: name,
+            args,
+            approvalRef: req.requestId,
+            detail: { approved },
+          });
+          if (!approved) {
+            run.stopReason = "authorization_denied";
+            return {
+              block: true,
+              terminate: true,
+              reason:
+                `authorization was denied for high-risk tool "${name}"` +
+                (finding.categories.length > 0 ? ` (risk: ${finding.categories.join(", ")})` : "") +
+                "; the task is paused. Do not retry it.",
+            };
+          }
+          run.securityAuthorized.add(opKey);
+        }
       }
       return undefined;
     };

@@ -31,6 +31,7 @@ import { TaskPlanner } from "../src/agent/planner.js";
 import { TaskEngine } from "../src/agent/executor.js";
 import { SkillStore } from "../src/skills/index.js";
 import { TaskTrace } from "../src/trace/index.js";
+import { AuthorizationService, AuditRecorder, createAuditRecorder, CancellationToken } from "../src/security/index.js";
 
 const DEFAULT_TASK =
   "Open the Settings app on the phone and confirm it is in the foreground. " +
@@ -55,7 +56,8 @@ function parseArgs(): {
     approve: boolean;
     toolTimeoutMs?: number;
     traceId?: string;
-  } = { plan: false, highRiskPolicy: "auto", approve: false };
+    security?: boolean;
+  } = { plan: false, highRiskPolicy: "auto", approve: false, security: false };
   for (let i = 0; i < args.length; i += 1) {
     const a = args[i];
     const split = (v: string) => v.split("=").slice(1).join("=");
@@ -70,6 +72,7 @@ function parseArgs(): {
     else if (a === "--max-time" || a === "--max-time=") out.maxTimeMs = Number(a === "--max-time" ? args[i += 1] : split(a));
     else if (a.startsWith("--max-time=")) out.maxTimeMs = Number(split(a));
     else if (a === "--skills") out.skills = true;
+    else if (a === "--security") out.security = true;
     else if (a === "--trace-id" || a.startsWith("--trace-id=")) out.traceId = a === "--trace-id" ? args[i += 1] : split(a);
     else if (a === "--tool-timeout" || a === "--tool-timeout=") out.toolTimeoutMs = Number(a === "--tool-timeout" ? args[i += 1] : split(a));
     else if (a.startsWith("--tool-timeout=")) out.toolTimeoutMs = Number(split(a));
@@ -150,7 +153,28 @@ async function main(): Promise<void> {
           return true;
         };
 
+// Subtask 11: operator cancel — Ctrl+C stops the current task run (clean abort), then exits.
+  const cancelToken = new CancellationToken();
+  let cancelSeq = 0;
+  const onSignal = (): void => {
+    cancelSeq += 1;
+    if (cancelSeq === 1) {
+      cancelToken.requestCancel("operator Ctrl+C");
+      console.log(`\n[dev-task] cancel requested by operator — stopping the current task (press Ctrl+C again to force-exit).`);
+      process.once("SIGINT", () => { console.log("\n[dev-task] forced exit"); process.exit(130); });
+    }
+  };
+  process.once("SIGINT", onSignal);
+
+  // Subtask 11: opt-in scoped security context (--security): content-based high-risk
+  // detection + task/operation-scoped authorizations + masked JSONL audit log.
+  const audit = args.security
+    ? createAuditRecorder({ dir: config.auditDir, secrets: [config.accessToken, config.modelApiKey].filter((x): x is string => Boolean(x)) })
+    : undefined;
+  const authorization = args.security ? new AuthorizationService({ defaultTtlMs: config.authTtlMs }) : undefined;
+
   console.log(`\n[dev-task] device=${config.deviceId} deviceOnline=${executor.isDeviceAvailable()}`);
+  if (args.security) console.log(`[dev-task] security: scoped authorization + audit (${audit?.filePath ?? "in-memory"})`);
   console.log(`[dev-task] task: ${task}`);
   if (args.plan) console.log(`[dev-task] planning: enabled (task_understand + task_decompose)`);
   if (skillStore) console.log(`[dev-task] skills: ${skillStore.count()} loaded (advisory; will inject up to 3 relevant)`);
@@ -160,7 +184,12 @@ async function main(): Promise<void> {
     maxSteps: args.maxSteps,
     maxTimeMs: args.maxTimeMs,
     authorize,
+    security: args.security ? { authorization, audit, taskId: trace.taskId } : undefined,
   });
+  process.removeAllListeners("SIGINT");
+  if (cancelToken.isCancelled) {
+    console.log(`[dev-task] task was cancelled by the operator at ${new Date(cancelToken.request.at).toISOString()}`);
+  }
 
   await engine.close();
   await bridge.close();

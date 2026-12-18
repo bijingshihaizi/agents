@@ -5,8 +5,10 @@
  * HTTP service (subtasks 02/04) plus the Phone MCP server (subtask 05): the
  * ten phone_* tools that forward to the bridge and await real device results.
  *
- * The Agent core (Pi Core) is now integrated in subtask 06 (src/agent/); Memory in subtask 08 (src/memory/); Skills/Security
- * remains a placeholder for subtasks 09/11.
+ * The Agent core (Pi Core) is now integrated in subtask 06 (src/agent/); Memory in subtask 08
+ * (src/memory/); Skills in subtask 09 (src/skills/); Security & authorization in subtask 11
+ * (src/security/ — device identity, token verification, parameter validation, task cancellation,
+ * step/time limits, high-risk detection, scoped authorization, and a masked JSONL audit log).
  */
 import { config } from "./config/index.js";
 import { createLogger, type Logger } from "./logger/index.js";
@@ -71,6 +73,7 @@ export type {
 
 // Subtask 10: task tracing + unified error classification.
 export { TaskTrace, classifyError, AgentErrorCodes, ERROR_CODE_DEFS } from "./trace/index.js";
+export * from "./security/index.js";
 export type {
   ClassifiedError,
   ErrorModule,

@@ -45,6 +45,8 @@ import type {
   TaskStartPayload,
 } from "./types.js";
 import { isTaskStatus, type TaskStatus } from "./state-machine.js";
+import { verifyToken } from "../security/tokens.js";
+import type { AuditRecorder } from "../security/audit.js";
 
 const MAX_BODY_BYTES = 64 * 1024;
 const DEVICE_ID_MAX = 128;
@@ -59,6 +61,12 @@ export interface BridgeServerOptions {
   deviceOfflineMs?: number;
   store?: BridgeStore;
   logger?: Logger;
+  /**
+   * Subtask 11: optional operation audit recorder. Events recorded:
+   * token.rejected, param.rejected, device.registered, task.dispatched,
+   * task.cancel_requested / task.cancelled. Secrets are masked in-file.
+   */
+  audit?: AuditRecorder;
 }
 
 interface RouteContext {
@@ -257,6 +265,9 @@ export class BridgeServer {
       throw new HttpError(404, { error: "not_found" });
     } catch (err) {
       const e = err instanceof HttpError ? err : new HttpError(500, { error: "internal_error" });
+      if (e.status === 400 && url.pathname.startsWith("/api/")) {
+        this.opts.audit?.record("param.rejected", { detail: { path: url.pathname, error: e.body.error } });
+      }
       const headers: http.OutgoingHttpHeaders = { "Content-Type": "application/json" };
       if (e.status === 405) headers["Allow"] = this.allowFor(req, url.pathname);
       if (!res.headersSent) res.writeHead(e.status, headers);
@@ -331,9 +342,12 @@ export class BridgeServer {
     const token = this.opts.token ?? "";
     if (token !== "") {
       const supplied = req.headers["x-ma-token"];
-      const ok = typeof supplied === "string" && supplied.length > 0 && supplied === token;
-      if (!ok) {
-        this.logger.warn("unauthorized api request", { path: pathname });
+      const check = verifyToken(token, supplied);
+      if (!check.ok) {
+        this.logger.warn("unauthorized api request", { path: pathname, tokenMissing: check.missing });
+        this.opts.audit?.record("token.rejected", {
+          detail: { path: pathname, missing: check.missing },
+        });
         throw new HttpError(401, { error: "unauthorized" });
       }
     }
@@ -350,6 +364,7 @@ export class BridgeServer {
     const existed = this.store.isRegistered(payload.deviceId);
     const rec = this.store.registerDevice(payload);
     this.logger.info("device registered", { deviceId: rec.deviceId, reRegister: existed });
+    this.opts.audit?.record("device.registered", { detail: { deviceId: rec.deviceId, reRegister: existed } });
     return { ok: true, deviceId: rec.deviceId, registered: !existed };
   }
 
@@ -384,6 +399,10 @@ export class BridgeServer {
         deviceId,
         status: rec.status,
         attempts: rec.attempts,
+      });
+      this.opts.audit?.record("task.dispatched", {
+        taskId: rec.taskId,
+        detail: { deviceId, action: rec.action, attempts: rec.attempts },
       });
       return buildDelivery(rec);
     }
@@ -437,6 +456,10 @@ export class BridgeServer {
       taskId: pathTaskId,
       soft: out.soft,
       reason: payload.reason ?? null,
+    });
+    this.opts.audit?.record(out.soft ? "task.cancel_requested" : "task.cancelled", {
+      taskId: pathTaskId,
+      detail: { soft: out.soft, status: out.status, reason: payload.reason ?? null },
     });
     return out;
   }

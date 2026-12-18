@@ -659,8 +659,30 @@ pm run test:phone-actions` 做端到端回归（02/03 已有实机记录，04 �
 > **规划器缺陷**：属 07 遗留低风险健壮性问题，07 原有 117/117 验收结果不受影响；本次修复 + 3 回归单测，全量 185/185 PASS。
 
 
+## 已完成：子任务 11（安全与授权机制）— 代码交付 2026-12-18
+
+- **9 项工作内容全部落地**（对照子任务书 §工作内容）：
+  1. 设备身份验证 → `src/security/device-identity.ts`（注册 deviceId + 共享令牌 + 受信任设备白名单三层叠加；未注册 403 / 非受信任拒绝领取，如实声明无 mTLS 的架构事实）
+  2. HTTP Token 验证 → `src/security/tokens.ts`（constant-time `verifyToken`；`BridgeServer` 401 路径改用它并记审计；结果结构永不回显令牌值）
+  3. 请求参数校验 → `src/security/param-validation.ts`（桥接载荷规则集中为单一事实源；MCP 侧沿用 zod Schema）
+  4. 任务取消 → `src/security/cancel.ts`（`CancellationToken` 操作员外部停止）+ 桥接 cancel 端点既有能力 + `dev-task` Ctrl+C 接线
+  5/6. 最大步骤数 / 最大执行时间 → 子任务 07 引擎护栏（step_limit / time_limit）已交付；子任务 11 将其纳入统一安全配置 `MA_TASK_MAX_STEPS`（默认 12）/ `MA_TASK_MAX_TIME_MS`（默认 600000）+ config 单测断言
+  7. 高风险动作识别 → `src/security/high-risk.ts`（支付/删除/发布/发消息/账号安全/法律经济 6 类关键词+包名启发式候选；两条诚实规则：命中=嫌疑需人定、未命中≠安全）
+  8. 人工确认机制 → `src/security/authorization.ts`（`AuthorizationService`：暂停 + 批准/拒绝 + **授权绑定 taskId+tool+canonicalArgs，单次有效、可 TTL、不跨任务/参数/未来**；无 authorize 回调时 fail-safe 拒绝，绝不自动放行；「模型判断合理」不能跳过门）
+  9. 操作审计日志 → `src/security/audit.ts`（append-only JSONL，默认 `logs/audit/audit.jsonl`，`MA_AUDIT_DIR` 可配；**递归秘密脱敏**；事件：auth.request/auth.decision、token.rejected、param.rejected、device.registered、task.dispatched、task.cancel_requested/cancelled）
+
+- **引擎集成（加法，字节兼容）**：`TaskEngine` 可选 `security` 上下文（`security?: SecurityOptions`）——内容检测高风险调用在 `beforeToolCall` 门暂停并逐次问人；配置 `security` 时操作级门控**取代** 07 的名字级缓存（防「无限期授权」的关键差异）；不配置时行为与 0.10.0 完全一致（`security-engine.test.ts` 直接断言：无上下文时审计为空、路径不受影响）
+- **桥接集成（加法）**：`BridgeServer` 可选 `audit`；401/400/注册/派发/取消均记审计；`/api/*` 400 记 `param.rejected`（只记错误码不回显请求体）
+- **新增 69 项安全单测**（tests/security-* 8 文件 68 项 + config 增量 1 项），全量回归 **285/285 PASS**（0.10.0 的 216 项全部仍通过；3 skipped 为既有 opt-in 实机测试）
+- **代码层验收** `npm run security:demo`（`scripts/dev-security.ts`）24/24 断言 ALL OK（设备身份/令牌/参数/高风险识别/授权作用域/取消/审计脱敏；无手机无网络，与 trace:faults 同为代码层证据）
+- 交付物：`docs/11-security-policy.md`（权限策略文档：信任模型/参数规则/取消/限额/高风险规则/授权语义/审计事件表/验收对照/已知边界）+ `docs/11-security-test-report.md`（安全测试报告：命令+退出码、验收逐条 PASS 证据、回归证据、修改文件清单）
+- `.env.example` +`MA_TASK_MAX_STEPS` / `MA_TASK_MAX_TIME_MS` / `MA_AUDIT_DIR` / `MA_AUTH_TTL_MS`；`package.json` 0.10.0 → 0.11.0 + 脚本 `security:demo` / `test:security`；`dev-task.ts` +`--security` 可选标志 + Ctrl+C 操作员取消
+- **实机回填（2026-12-18 16:40 +08，手机 sea-al00 在线）**：**V11#2 PASS**——`--security --high-risk=always`（拒绝）→ `authorization_denied`、调用未下发手机、手机未开设置；`--security`（auto 放行）→ 手机真实打开设置（`launch_app` `foregroundVerified:true` + `get_app_state` 二次确认）；审计 4 事件（2×request/decision，`security_settings`，无密钥原文）已核验
+  - 仍 PENDING DEVICE TEST（详见 docs/11-security-test-report.md §5）：① V11#1 配置 `MA_ACCESS_TOKEN` + 手机侧 `bridge.js ACCESS_TOKEN` 的 401/正常实机回归（手机侧 token 头自子任务 04 已存在）② V11#3 `dev-task --security` 运行中 Ctrl+C 在途取消。V11#2 已 PASS，不虚报；这两项待用户需要时执行
+
 ## 下一项允许执行的任务
-- **子任务 11：安全与授权机制**（需用户明确下达指令后开始；前置 10 已交付）
+- （子任务 11 已交付代码 + 69/69 新增安全单测 + 全量 285/285 回归 PASS + `security:demo` 24/24 ALL OK；交付物 docs/11-security-policy.md + docs/11-security-test-report.md；**代码层 5 项验收全部 PASS**（未授权高风险无法执行 / 可批准可拒绝 / 可取消 / 错令牌 401 被拒 / 敏感信息不出现在普通日志）；**V11#1~#3 实机项 PENDING DEVICE TEST（待手机在线））**）
+- **子任务 12：Mobile Agent 端到端实机验收**（需用户明确下达指令后开始；前置 11 已交付；建议一并回填 V7#2 达成度判定与 V11#1~#3 实机项）
 - （子任务 10 已交付代码 + 31/31 新增单测 + 全量 216/216 回归 PASS + `trace:faults` 代码层故障模拟 7/7 PASS；交付物 docs/10-task-tracing.md；**实机回归已回填 PASS（2026-12-18 15:20–15:23，手机在线：两条真实任务追踪落盘、按 taskId 还原、失败定位到 模块/步骤、AGNES_API_KEY 未泄漏）；launch_unavailable/429 为设备/模型侧真实事实，已如实分类**）
 - （子任务 09 已交付代码 + 26/26 新增单测 + 全量 182/182 回归 PASS + skills:demo 实跑通过；纯代码/结构层 PASS；**V9#2 已于 06:07 实机闭环 PASS**（--plan+--skills+设备在线，3/3 succeeded，ACHIEVED，injected skills: 行证明注入）；验证期间发现并修复子任务 07 规划器裸数组缺陷（+3 回归单测，全量 185/185 PASS）；**子任务 09 实机验收全部闭环，无遗留 PENDING**）
 - （提示：`npm run <script> --key=value` 中 `--key=value` 被 npm 吞为自身配置，须写 `npm run <script> -- --key=value` 才能传给脚本；直接 `npx tsx scripts/<file>.ts` 则无需 `--`）
