@@ -871,3 +871,10 @@ pm run accept:e2e 即闭环）。
 - **场景 B 真机 PASS（终）**：`--approve` 放行高风险 `launch_app 浏览器`；执行 5 步全 succeeded（launch_app 2bde8c00 → wait 22acc8e7 → get_ui_tree b0736bc8 → get_screenshot 4317e53d → get_app_state 262dd128），verdict=ACHIEVED success=true。trace 归档 trace-B。
 - **收口定案**：子任务 12 全部 14 项范围 + 场景 A/B/C/E **全真机 PASS**（A 第九次、B 本次、C/E 第八次前已多次 PASS）。外部阻断源（429 与手机无障碍瞬断）本轮均未复现。
 - **附带的降密度收益**：B 改造 + resume 落地后，收口跑模型 POST 由 ~25 次压到 1 次；报告 `resumedFrom`/`carriedOverIds` 全程可审计。
+
+### 第十二次实机验收（A/B/E 组合 + 跨运行携带 B，2026-12-19 11:47 +08 / 03:47 UTC，--resume --scenes=a,b,e --approve，手机在线）
+- **15/16 PASS、0 FAIL、1 PENDING（E）、退出码 2**。resume 自 03-39-10 报告携带 4 项（1,8,11,B），本轮模型 POST 仅 2 次（A 规划 + E 规划）。
+- **场景 A 重跑 PASS**：03:48:01 launch_app com.android.settings succeeded(5e6c2ce1) → 03:48:08 get_app_state succeeded(b4f0121b)，ACHIEVED（trace a95ec672）。
+- **场景 B 跨运行携带成功**（上轮 PASS 直接结转，零 POST）——resume 的携带基础是报告 JSON 里的状态，与本轮是否选 --scenes=b 无关。
+- **场景 E PENDING（设备侧瞬断，同型第八/九次）**：03:48:15 E 规划后 3 步（launch_app Settings / get_app_state / launch_app 重试）手机侧全部 `Not connected`（trace b6241694 逐事件核对；`Not connected` 串不在本项目代码），`stopReason=failure_circuit`（连续失败熔断）+ 脚本 `isAllDeviceTransient` 正确标 PENDING 非 FAIL。注意时间线：确定性范围在 03:47:40–53 还全 succeeded、场景 A 03:48:08 也 succeeded，03:48:16 起才掉——**运行中设备瞬断**，非授权门（--approve 已放行，WARN 后 auto-approved）、非模型故障。
+- **收口只剩 E**：`npm run accept:e2e:resume -- --scenes=e --approve`（A/B/1/8/11 从本轮报告携带，仅花 E 规划 1 次 POST）。若 E PASS，则 14 项范围 + A/B/C/E 在同一基线上收口。
