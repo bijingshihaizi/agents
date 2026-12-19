@@ -19,6 +19,7 @@
  */
 import type { ModelRuntime } from "./model.js";
 import type { Logger } from "../logger/index.js";
+import { sleepMs } from "./rate-limit.js";
 
 /** Static, version-safe risk classification for the ten phone tools. */
 export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
@@ -75,11 +76,18 @@ const UNDERSTAND_SYSTEM =
   "structured understanding. Respond with a single JSON object ONLY (no markdown, " +
   "no commentary).";
 
-const PLAN_SYSTEM =
-  "You are a phone-operation planner. Decompose a task into a tight, verifiable " +
-  "sequence of phone_* tool calls. Prefer the fewest steps that reach the goal. " +
-  "Only use tool names from the provided list. Respond with a single JSON object " +
-  "ONLY (no markdown, no commentary).";
+/**
+ * Single-call prompt for plan(): produces BOTH the structured understanding and
+ * the capped, ordered step plan in ONE model call (subtask 12 hardening: fewer,
+ * lower-density calls => fewer free-tier 429s). The step list is still advisory.
+ */
+const UNIFIED_PLAN_SYSTEM =
+  "You are a phone-operation planner. Given a natural-language task that will be " +
+  "carried out on one Android phone through phone_* MCP tools, produce BOTH a concise " +
+  "structured understanding AND a tight, ordered step plan in ONE JSON object. Prefer " +
+  "the fewest steps that reach the goal, ordered so each outcome is verifiable before " +
+  "the next. Only use tool names from the provided list. Respond with a single JSON " +
+  "object ONLY (no markdown, no commentary).";
 
 export class TaskPlanner {
   private readonly model: ModelRuntime;
@@ -111,24 +119,37 @@ export class TaskPlanner {
     };
   }
 
-  /** 2. Task decomposition — understanding + a capped, ordered step plan. */
+  /**
+   * 2. Task decomposition — a capped, ordered step plan PLUS its structured
+   * understanding, produced in ONE model call (subtask 12 hardening: one
+   * unified planning call halves the request density vs the old pair).
+   */
   async plan(task: string): Promise<TaskPlan> {
-    const understanding = await this.understand(task);
     const raw = await this.complete(
-      PLAN_SYSTEM,
+      UNIFIED_PLAN_SYSTEM,
       `Task: ${task}\nKnown phone tools: ${this.toolNames.join(", ")}\n` +
-        `Maximum steps: ${this.maxSteps}\nExpected high-risk steps: ${understanding.highRiskExpected.join(", ") || "(none)"}\n\n` +
-        "Return JSON with key 'steps': an array of { tool, args (object), intent, expectedOutcome, onFailure, highRisk (bool) }. " +
-        "Each step must use a tool from the known list. Order steps so each outcome is verifiable before the next.",
+        `Maximum steps: ${this.maxSteps}\n\nReturn a single JSON object with keys: ` +
+        "goal (string), acceptance (string[]), approach (string), completionCriteria (string), " +
+        "highRiskExpected (string[] of tool names that may need authorization), and " +
+        "steps: an array of { tool, args (object), intent, expectedOutcome, onFailure, highRisk (bool) }. " +
+        "Each step must use a tool from the known list; order steps so each outcome is verifiable before the next.",
     );
-    // Accept either a bare JSON array of steps or {"steps":[...]} — models
-    // often return the array directly. parseJsonLoose handles both without
-    // throwing (the old parseJsonObject path rejected a top-level array).
+    // Accept the unified object, or a bare JSON array of steps (a known model
+    // quirk): parseJsonLoose handles both without throwing.
     const top = parseJsonLoose(raw) as unknown;
+    const obj: Record<string, unknown> =
+      top && typeof top === "object" && !Array.isArray(top) ? (top as Record<string, unknown>) : {};
+    const understanding: TaskUnderstanding = {
+      goal: str(obj.goal, task),
+      acceptance: strings(obj.acceptance),
+      approach: str(obj.approach, ""),
+      completionCriteria: str(obj.completionCriteria, ""),
+      highRiskExpected: strings(obj.highRiskExpected),
+    };
     const rawSteps: unknown[] = Array.isArray(top)
       ? (top as unknown[])
-      : top && typeof top === "object" && Array.isArray((top as Record<string, unknown>).steps)
-        ? ((top as Record<string, unknown>).steps as unknown[])
+      : Array.isArray(obj.steps)
+        ? (obj.steps as unknown[])
         : [];
     const steps: TaskPlanStep[] = [];
     for (const [i, s] of rawSteps.entries()) {
@@ -177,13 +198,37 @@ export class TaskPlanner {
     return lines.filter(Boolean).join("\n");
   }
 
-  /** One non-streaming model call (verified pi-ai API). */
-  private async complete(systemPrompt: string, userText: string): Promise<string> {
-    const msg = await this.model.models.completeSimple(this.model.model, {
-      systemPrompt,
-      messages: [{ role: "user", content: userText, timestamp: Date.now() }],
-    });
-    return assistantText(msg);
+  /**
+   * One non-streaming model call (verified pi-ai API).
+   *
+   * Subtask 12 hardening: paces the call through the shared limiter and, when
+   * the reply comes back EMPTY (the signature of a swallowed 429 free-tier
+   * rate-limit), waits on the limiter's backoff and retries a bounded number
+   * of times BEFORE surfacing the error. A non-empty reply is a success and
+   * clears the backoff. This turns "429 -> empty -> planner crash" into
+   * "429 -> empty -> backoff -> retry" so a transient free-tier window no
+   * longer aborts the whole run.
+   */
+  private async complete(systemPrompt: string, userText: string, retries = 3): Promise<string> {
+    let text = "";
+    for (let attempt = 0; attempt <= retries; attempt += 1) {
+      await this.model.paceBefore?.();
+      const msg = await this.model.models.completeSimple(this.model.model, {
+        systemPrompt,
+        messages: [{ role: "user", content: userText, timestamp: Date.now() }],
+      });
+      text = assistantText(msg);
+      if (text.trim().length > 0) {
+        this.model.noteHealthy?.();
+        return text;
+      }
+      // Empty reply = swallowed 429. Signal the limiter to back off and retry
+      // (bounded); a non-429 empty reply still surfaces as a clear error.
+      this.model.noteRateLimited?.();
+      this.logger?.warn("planner model call returned empty; backing off", { attempt: attempt + 1 });
+      if (attempt < retries) await sleepMs(2000);
+    }
+    return text; // empty -> parseJsonLoose will throw the clear planner error
   }
 }
 

@@ -41,8 +41,8 @@ describe("TaskPlanner", () => {
     const { rt, faux } = fauxRuntime();
     const planner = new TaskPlanner({ model: rt, toolNames: TOOL_NAMES, maxSteps: 3 });
 
+    // plan() is a SINGLE unified call: one JSON reply carries understanding + steps.
     faux.setResponses([
-      // understand()
       fauxAssistantMessage(
         JSON.stringify({
           goal: "Open settings and confirm it is in the foreground",
@@ -50,11 +50,6 @@ describe("TaskPlanner", () => {
           approach: "launch_app then get_app_state",
           completionCriteria: "get_app_state reports com.android.settings",
           highRiskExpected: [],
-        }),
-      ),
-      // plan()
-      fauxAssistantMessage(
-        JSON.stringify({
           steps: [
             { tool: "phone_launch_app", args: { package: "com.android.settings" }, intent: "open settings", expectedOutcome: "settings foreground", onFailure: "check app state", highRisk: false },
             { tool: "phone_get_app_state", args: {}, intent: "verify", expectedOutcome: "com.android.settings", onFailure: "report", highRisk: false },
@@ -83,8 +78,7 @@ describe("TaskPlanner", () => {
     const { rt, faux } = fauxRuntime();
     const planner = new TaskPlanner({ model: rt, toolNames: TOOL_NAMES });
     faux.setResponses([
-      fauxAssistantMessage(JSON.stringify({ goal: "g", acceptance: [], approach: "a", completionCriteria: "done", highRiskExpected: [] })),
-      fauxAssistantMessage(JSON.stringify({ steps: [{ tool: "phone_get_app_state", args: {}, intent: "check", expectedOutcome: "state", onFailure: "retry", highRisk: false }] })),
+      fauxAssistantMessage(JSON.stringify({ goal: "g", acceptance: [], approach: "a", completionCriteria: "done", highRiskExpected: [], steps: [{ tool: "phone_get_app_state", args: {}, intent: "check", expectedOutcome: "state", onFailure: "retry", highRisk: false }] })),
     ]);
     const plan = await planner.plan("check state");
     const frag = planner.planForModel(plan);
@@ -97,9 +91,9 @@ describe("TaskPlanner", () => {
     const { rt, faux } = fauxRuntime();
     const planner = new TaskPlanner({ model: rt, toolNames: ["phone_back"] });
     faux.setResponses([
-      fauxAssistantMessage(JSON.stringify({ goal: "g", acceptance: [], approach: "a", completionCriteria: "c", highRiskExpected: [] })),
       fauxAssistantMessage(
         JSON.stringify({
+          goal: "g", acceptance: [], approach: "a", completionCriteria: "c", highRiskExpected: [],
           steps: [
             { tool: "phone_not_a_real_tool", args: {}, intent: "bad" },
             { tool: "phone_back", args: {}, intent: "ok" },
@@ -122,9 +116,9 @@ describe("TaskPlanner", () => {
   it("accepts a bare JSON array of steps as the plan model reply (defect fix)", async () => {
     const { rt, faux } = fauxRuntime();
     const planner = new TaskPlanner({ model: rt, toolNames: TOOL_NAMES, maxSteps: 4 });
+    // The model returned a TOP-LEVEL ARRAY of steps instead of the unified object.
+    // parseJsonLoose accepts it; understanding falls back to task-text defaults.
     faux.setResponses([
-      fauxAssistantMessage(JSON.stringify({ goal: "g", acceptance: [], approach: "a", completionCriteria: "c", highRiskExpected: [] })),
-      // The model returned a TOP-LEVEL ARRAY instead of {"steps":[...]}.
       fauxAssistantMessage(JSON.stringify([
         { tool: "phone_launch_app", args: { package: "com.android.settings" }, intent: "open", expectedOutcome: "fg", onFailure: "check", highRisk: false },
         { tool: "phone_get_app_state", args: {}, intent: "verify", expectedOutcome: "settings", onFailure: "report", highRisk: false },
@@ -132,7 +126,16 @@ describe("TaskPlanner", () => {
     ]);
     const plan = await planner.plan("open settings");
     expect(plan.steps.map((x) => x.tool)).toEqual(["phone_launch_app", "phone_get_app_state"]);
-    expect(plan.understanding.goal).toBe("g");
+    expect(plan.understanding.goal).toBe("open settings"); // fallback default, since a bare array carries no understanding
+    // And the unified object path still parses both parts from one reply (fresh planner + runtime).
+    const { rt: rt2, faux: faux2 } = fauxRuntime();
+    const planner2 = new TaskPlanner({ model: rt2, toolNames: TOOL_NAMES, maxSteps: 4 });
+    faux2.setResponses([
+      fauxAssistantMessage(JSON.stringify({ goal: "g", acceptance: [], approach: "a", completionCriteria: "done", highRiskExpected: [], steps: [{ tool: "phone_get_app_state", args: {}, intent: "check", expectedOutcome: "state", onFailure: "retry", highRisk: false }] })),
+    ]);
+    const plan2 = await planner2.plan("open settings");
+    expect(plan2.understanding.goal).toBe("g");
+    expect(plan2.steps.map((x) => x.tool)).toEqual(["phone_get_app_state"]);
   });
 
   it("parseJsonLoose handles objects, arrays, fences, and trailing commas", () => {

@@ -607,7 +607,13 @@ export class TaskEngine {
     return result;
   }
 
-  /** 任务结果总结 — a real model call when configured, else a deterministic fallback. */
+  /**
+   * 任务结果总结. Subtask 12 hardening: the execution loop is instructed to open its
+   * final reply with a VERDICT line, so when that line is present we REUSE the in-loop
+   * answer (zero extra model calls). Only when it is absent do we spend one extra,
+   * paced model call; without a configured model we fall back to a deterministic
+   * honest summary. The verdict is always a model judgment — never fabricated.
+   */
   private async summarize(
     taskText: string,
     understanding: TaskUnderstanding | undefined,
@@ -615,7 +621,13 @@ export class TaskEngine {
     reply: string,
     stopReason: TaskStopReason,
   ): Promise<{ text: string; source: "model" | "fallback"; verdict: TaskVerdict }> {
+    // Reuse the in-loop final reply when it already carries a VERDICT line.
+    const inLoopVerdict = parseVerdict(reply);
+    if (reply.trim() !== "" && inLoopVerdict !== "UNKNOWN") {
+      return { text: reply.trim(), source: "model", verdict: inLoopVerdict };
+    }
     if (await this.model.configured()) {
+      await this.model.paceBefore?.();
       try {
         const transcript = steps
           .map(
@@ -656,7 +668,7 @@ export class TaskEngine {
       `任务「${taskText}」执行结果（${stopReason}）：`,
       ...steps.map((s) => `  ${s.index}. ${s.tool} ${JSON.stringify(s.args)} -> ${s.ok ? "成功" : "失败"}`),
       reply ? `  模型结论：${reply.split("\n")[0]}` : "  （无模型最终文本）",
-      "  判定：UNKNOWN（无模型配置，未做达成度判定）",
+      "  判定：UNKNOWN（未做达成度判定）",
     ];
     return { text: lines.join("\n"), source: "fallback", verdict: "UNKNOWN" };
   }
@@ -706,7 +718,7 @@ function directivesBlock(maxSteps: number): string {
     "- Verify the business outcome (re-check the screen/UI) before concluding the goal is reached.\n" +
     "- Stop calling tools as soon as the goal is reached.\n" +
     "- If a step fails, try a different approach rather than repeating the same failed call.\n" +
-    "- Finish with a short plain-language summary: what you did, what you observed, and any open issues."
+    "- Finish with a short plain-language summary: open it with exactly one line 'VERDICT: ACHIEVED' / 'VERDICT: NOT_ACHIEVED' / 'VERDICT: UNKNOWN' (ACHIEVED only if the executed steps and their results demonstrate the goal was reached), then a short paragraph: what you did, what you observed, and any open issues."
   );
 }
 

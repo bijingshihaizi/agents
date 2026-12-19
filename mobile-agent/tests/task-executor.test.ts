@@ -114,6 +114,31 @@ describe("TaskEngine execution controls", () => {
     await engine.close();
   });
 
+  it("reuses the in-loop VERDICT reply without spending an extra summary call", async () => {
+    const { rt, faux } = makeRuntime();
+    // The final in-loop reply ALREADY opens with a VERDICT line, so summarize()
+    // must reuse it and NOT queue a 4th model call. Only 3 responses are queued;
+    // if summarize still spent a call, the faux provider would run out of
+    // responses and the run could not reach ACHIEVED.
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall("phone_launch_app", { package: "com.android.settings" }, { id: "r1" })], { stopReason: "toolUse" }),
+      fauxAssistantMessage([fauxToolCall("phone_get_app_state", {}, { id: "r2" })], { stopReason: "toolUse" }),
+      fauxAssistantMessage("VERDICT: ACHIEVED\nSettings confirmed in the foreground via get_app_state."),
+    ]);
+    const engine = new TaskEngine({ model: rt, mcpTools: mcp });
+    const res = await engine.execute("Open settings and confirm it is in the foreground", {
+      maxSteps: 6,
+      maxTimeMs: 20000,
+    });
+    expect(res.stopReason).toBe("completed");
+    expect(res.verdict).toBe("ACHIEVED");
+    expect(res.success).toBe(true);
+    expect(res.summarySource).toBe("model");
+    expect(res.summary).toContain("VERDICT: ACHIEVED");
+    expect(res.steps.map((s) => s.tool)).toEqual(["phone_launch_app", "phone_get_app_state"]);
+    await engine.close();
+  });
+
   it("enforces the step cap: real device actions never exceed the budget", async () => {
     const { rt, faux } = makeRuntime();
     // Each call is DISTINCT (unique ms) so the identical-call loop guard does not
@@ -246,9 +271,9 @@ describe("TaskEngine execution controls", () => {
   it("wraps the planner + executor into one runnable engine (integration)", async () => {
     const { rt, faux } = makeRuntime();
     const planner = new TaskPlanner({ model: rt, toolNames: TOOL_NAMES, maxSteps: 4 });
-    // understand + plan (planner.plan makes 2 calls) + exec turns + summary.
+    // planner.plan makes ONE unified call + exec turns + summary.
     faux.setResponses([
-      // planner.understand
+      // planner.plan — SINGLE unified call (understanding + steps in one JSON reply)
       fauxAssistantMessage(
         JSON.stringify({
           goal: "launch settings and confirm",
@@ -256,11 +281,6 @@ describe("TaskEngine execution controls", () => {
           approach: "launch_app then get_app_state",
           completionCriteria: "get_app_state reports com.android.settings",
           highRiskExpected: [],
-        }),
-      ),
-      // planner.plan
-      fauxAssistantMessage(
-        JSON.stringify({
           steps: [
             { tool: "phone_launch_app", args: { package: "com.android.settings" }, intent: "open", expectedOutcome: "fg", onFailure: "check", highRisk: false },
             { tool: "phone_get_app_state", args: {}, intent: "verify", expectedOutcome: "settings", onFailure: "report", highRisk: false },

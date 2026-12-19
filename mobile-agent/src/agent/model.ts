@@ -27,6 +27,7 @@ import { openAICompletionsApi } from "@earendil-works/pi-ai/compat";
 import type { SimpleStreamOptions } from "@earendil-works/pi-ai";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { MobileAgentConfig } from "../config/index.js";
+import { ModelRateLimiter } from "./rate-limit.js";
 
 /** The pieces of the model layer the Agent loop and runner need. */
 export interface ModelRuntime {
@@ -46,6 +47,16 @@ export interface ModelRuntime {
   getApiKey(provider: string): Promise<string | undefined>;
   /** The stream function to hand to the Agent (pi-ai normalizes + authenticates). */
   streamFn: StreamFn;
+  /**
+   * Await before issuing another model call (minimum gap + pending backoff).
+   * Optional so hand-built test runtimes need not implement it; the real
+   * runtime always provides it. No-op when pacing is disabled (gap 0).
+   */
+  paceBefore?(): Promise<void>;
+  /** Signal that the last call was rate-limited (429 / swallowed empty reply). */
+  noteRateLimited?(): void;
+  /** Signal that the last call succeeded (clears the backoff). */
+  noteHealthy?(): void;
 }
 
 const BUILTIN_PROVIDER_IDS: ReadonlySet<string> = new Set(
@@ -136,11 +147,19 @@ export function createModelRuntime(cfg: MobileAgentConfig): ModelRuntime {
   // over ambient resolution.
   const customKey = builtin ? undefined : cfg.modelApiKey ?? undefined;
 
-  const streamFn: StreamFn = (m, ctx, opts) =>
-    models.streamSimple(m as Model<Api>, ctx, {
+  // Subtask 12 hardening: shared pacing + 429 backoff across every model call
+  // so request density stays inside the free-tier sliding window. With
+  // modelMinCallGapMs = 0 the limiter adds no minimum wait (backoff still
+  // applies only when noteRateLimited is called), so behavior is unchanged.
+  const limiter = new ModelRateLimiter(cfg.modelMinCallGapMs);
+
+  const streamFn: StreamFn = async (m, ctx, opts) => {
+    await limiter.wait();
+    return models.streamSimple(m as Model<Api>, ctx, {
       ...(opts as SimpleStreamOptions | undefined),
       ...(customKey ? { apiKey: customKey } : {}),
     });
+  };
 
   const configured: ModelRuntime["configured"] = async () => {
     const r = await models.getAuth(providerId);
@@ -155,6 +174,16 @@ export function createModelRuntime(cfg: MobileAgentConfig): ModelRuntime {
     return r?.auth.apiKey ?? undefined;
   };
 
+  const paceBefore: ModelRuntime["paceBefore"] = async () => {
+    await limiter.wait();
+  };
+  const noteRateLimited: ModelRuntime["noteRateLimited"] = () => {
+    limiter.notifyRateLimited();
+  };
+  const noteHealthy: ModelRuntime["noteHealthy"] = () => {
+    limiter.clearRateLimited();
+  };
+
   return {
     models,
     model,
@@ -165,5 +194,8 @@ export function createModelRuntime(cfg: MobileAgentConfig): ModelRuntime {
     configured,
     getApiKey,
     streamFn,
+    paceBefore,
+    noteRateLimited,
+    noteHealthy,
   };
 }
