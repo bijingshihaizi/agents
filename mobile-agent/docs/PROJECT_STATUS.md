@@ -835,3 +835,39 @@ pm run accept:e2e 即闭环）。
   1) 接受当前状态：子任务 12 记为基本达成（16/17 真机 PASS），场景 B 列为遗留外部依赖项，进下一子任务；
   2) 提供稳定外部条件（手机持久连同一局域网 + 非免费层/Agent Plan key 以消除 429）→ 跑 npm run accept:e2e -- --scenes=b 一次闭环 B；
   3) 授权模型层限流/退避改造（src/agent 核心，属扩大范围）+ 可选换 key，根治 429。
+
+### B 授权：模型层 429 缓解四项已实现（2026-12-18，未跑实机验证效果）
+用户授权「B」= 参考 codex 发送方式降低模型调用密度、缓解 Agnes 免费层 429。四项全部落地（核心加法改动，未破坏既有行为）：
+- **① 合并规划调用**：`TaskPlanner.plan()` 由 understand()+plan() 两次合并为**单次统一 JSON 调用**（新增 UNIFIED_PLAN_SYSTEM，一次返回 goal/criteria + steps）。`understand()` 保留独立可用。每轮验收 5 处 plan() → 省 5 次调用。
+- **② 去 PONG 探针风暴**：`dev-e2e-accept.ts` 范围 1 由 3 连发探针改**单次经共享限速器的连通性检查**（真实模型调用已由 2/8/11/场景覆盖，不再重复打）。省 2 次。
+- **③ summarize 复用循环末条**：执行指令要求模型末条回复以 `VERDICT:` 行开头；`summarize()` 检测到该 VERDICT 时**直接复用 in-loop 回复**（0 额外调用），仅缺失时才花 1 次（经限速）独立总结。
+- **④ 客户端 pacing + 429 退避（新增 `src/agent/rate-limit.ts`）**：共享 `ModelRateLimiter` 注入 model.ts——`streamFn` 前 `paceBefore()`（最小间隔 `MA_MODEL_MIN_CALL_GAP_MS`，默认 3000ms，0 关）；`planner.complete()` 空补全（=吞掉的 429）识别后 `noteRateLimited()` 指数退避（30s→60s→120s，上限 5min）+ 有界 3 次重试。`ModelRuntime` 新增可选 `paceBefore/noteRateLimited/noteHealthy`（加法，手写测试运行时免实现）。
+- 配套：`.env.example` + `MA_MODEL_MIN_CALL_GAP_MS` 说明（默认 3000ms，0 关闭）。
+- 配套测试：`tests/rate-limit.test.ts`（5 项 pacing/退避语义单测）+ `tests/task-executor.test.ts` 新增 1 项「summarize 复用 in-loop VERDICT、不花额外调用」回归 + planner/executor 测试同步为单次统一规划。
+- **诚实边界**：以上为"降低请求密度 + 撞 429 自动退避"的**缓解措施**，效果**尚未实机验证**（用户此前指示先不测试）。预期一轮验收模型调用由 ~25 次降至 ~15-18 次且铺散到数分钟，显著降低 429 概率；**非根治**——彻底消除需非免费层/Agent Plan key（外因）。
+- **验证（代码层，非实机）**：`tsc` 0 错误；全量回归 **291/291 PASS**（较 B 前 285 净增 6：rate-limit 5 + summarize 复用 1，无破坏）。
+
+### 第八次实机验收（B 已生效，2026-12-18 14:42 +08 / 06:42 UTC，--scenes=a,b，手机在线）
+- **13/15 PASS、0 FAIL、2 PENDING、退出码 2**。14 项范围全部真机 PASS（含 11 追踪：launch_app com.android.settings succeeded(bc6e8341) + get_app_state 二次确认 succeeded(706a754b) + get_screenshot succeeded(7f2304ba)，模型判 ACHIEVED success=true，trace a30720e2 keyLeak=false）。
+- **B ④ 429 退避实证生效（proxy 日志铁证）**：14:43:41/14:43:44 连续两个 429 → planner 日志 `planner model call returned empty; backing off`（我新增的空补全识别+退避）→ 等待 ~65s → 14:44:49 模型调用恢复成功、出 4 步计划 → 之后**再无 429 风暴**（对比 B 前 13:19 连撞 429 的情形）。降密度 + 退避确实压住了限流。
+- **场景 A/B 本轮 PENDING 根因已变（不再是 429）**：trace cf331659(A)/97a4e154(B) 逐事件核对——场景 A 3 步（launch_app 设置 / launch_app 包名 / get_app_state）、场景 B 3 步（launch_app 浏览器 / get_app_state / get_screen）**全部手机侧返回 `Not connected`**（Auto.js 6 无障碍/连接态运行中瞬断；`Not connected` 串不在本项目代码，属设备侧）。同一次运行 range 11 在 14:43:12–23 手机动作还全 succeeded，14:43:33 起才掉，印证是**运行中设备瞬断**，非 429、非代码缺陷。脚 isAllDeviceTransient 正确标 PENDING 非 FAIL（未造假）。
+- **定案不变**：14 项范围 + 场景 C/E 已多次真机 PASS；场景 A/B 剩 PENDING，本轮回 C 的外部阻断源从"429"转为"手机无障碍瞬断"。
+
+### 第九次实机验收（resume 首次落地 + 场景 A 真机 PASS，2026-12-19 10:11 +08 / 02:11 UTC，--resume --scenes=a,b，手机在线）
+- **14/15 PASS、0 FAIL、1 PENDING、退出码 2**。resume 携带 1/8/11 三项 PASS（零 POST），确定性范围 2/3/5/6/7/9/10/13/14 全真机/代码层 PASS（截图 392319 字节 verified=true，UI 树 33 节点）。
+- **场景 A 本轮真机 PASS（首次）**：02:12:19 launch_app com.android.settings succeeded(e24faad1) → 02:12:25 get_app_state succeeded(7cf606ce)，模型判 ACHIEVED（stopReason=completed，2 步 ok,ok；trace 40ce1435）。
+- **场景 B 仍 PENDING，阻断源不变（设备侧瞬断，非模型/代码）**：02:12:38 launch_app 浏览器 与 02:12:41 get_app_state 手机侧均返回 `Not connected`（trace bf6e8cd0 逐事件核对；`Not connected` 串不在本项目代码，Auto.js 6 无障碍连接态运行中瞬断）。同一次运行场景 A 在 02:12:25 还 succeeded，02:12:38 起才掉，与 14:43 第八次同型。isAllDeviceTransient 正确标 PENDING（err,err 全设备瞬断），未造假。
+- **resume 特性首验**：`npm run accept:e2e:resume` 从上一份 PASS 报告携带 3 项（1,8,11），本轮模型 POST 仅 2 次（A/B 各 1 次规划，pacing 生效、无 429、退避未触发）；对比 B 改造前 ~15-25 次。报告含 `resumedFrom`/`carriedOverIds` 元数据。
+- **定案**：14 项范围 + 场景 A/C/E 真机 PASS；场景 B 唯一剩 PENDING，阻断源持续为手机侧无障碍瞬断（外因）。建议 B 闭环前先在手机上确认 Auto.js 6 无障碍服务未被系统回收（杀后台/锁屏回收），或手动重连后重跑 `npm run accept:e2e:resume -- --scenes=b`（此时 1/8/11/A 已可携带，仅花 B 的 1 次规划 POST）。
+
+### 第十次实机验收（resume + 场景 B 单跑，2026-12-19 11:14 +08 / 03:14 UTC，--resume --scenes=b，手机在线）
+- **13/14 PASS、1 FAIL、0 PENDING、退出码 1**。resume 携带 1/8/11（零 POST），确定性范围 2/3/5/6/7/9/10/13/14 全 PASS（截图 388630 字节 verified=true，UI 树 31 节点）。本轮模型 POST 仅 1 次（B 规划）。
+- **设备瞬断本轮未复现**：03:14:47 注册后 3/5/6/7 全部 succeeded；场景 B 的阻断源不再是 `Not connected`。
+- **场景 B FAIL 根因（授权门，非设备/模型/代码缺陷）**：模型 plan 第 1 步 `phone_launch_app com.android.chrome` 标了 `highRisk: true`（模型侧对 plan 步骤的逐次判定，上一轮 02:12 的 B plan 恰好未标故溜过去）；场景 B 为非 security 路径，executor 对高风险工具暂停并调 authorize 回调；本次运行未带 `--approve` → DENIED → `stopReason=authorization_denied`（trace 7b975a13 逐事件核对）。即：B 要闭环必须带 `--approve`（operator present + consented 语义，同 dev-task 头注）。
+- **下一步**：`npm run accept:e2e:resume -- --scenes=b --approve`（1/8/11 继续携带，仅花 B 规划 1 次 POST；B 上轮 FAIL 不会被携带，照重跑）。若 PASS，则 14 项范围 + A/B/C/E 全真机 PASS，子任务 12 可收口。
+
+### 第十一次实机验收（场景 B 闭环，2026-12-19 11:38 +08 / 03:38 UTC，--resume --scenes=b --approve，手机在线）
+- **14/14 PASS、0 FAIL、0 PENDING、退出码 0**。resume 携带 1/8/11（零 POST），本轮模型 POST 仅 1 次（B 规划）。
+- **场景 B 真机 PASS（终）**：`--approve` 放行高风险 `launch_app 浏览器`；执行 5 步全 succeeded（launch_app 2bde8c00 → wait 22acc8e7 → get_ui_tree b0736bc8 → get_screenshot 4317e53d → get_app_state 262dd128），verdict=ACHIEVED success=true。trace 归档 trace-B。
+- **收口定案**：子任务 12 全部 14 项范围 + 场景 A/B/C/E **全真机 PASS**（A 第九次、B 本次、C/E 第八次前已多次 PASS）。外部阻断源（429 与手机无障碍瞬断）本轮均未复现。
+- **附带的降密度收益**：B 改造 + resume 落地后，收口跑模型 POST 由 ~25 次压到 1 次；报告 `resumedFrom`/`carriedOverIds` 全程可审计。

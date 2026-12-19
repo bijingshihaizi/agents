@@ -7,6 +7,8 @@
  *   npx tsx scripts/dev-e2e-accept.ts --wait-device=60000 --task-timeout=60000
  *   npx tsx scripts/dev-e2e-accept.ts --approve         # auto-approve scenario E high-risk
  *   npx tsx scripts/dev-e2e-accept.ts --skip-engine     # no model-driven scenario runs
+ *   npx tsx scripts/dev-e2e-accept.ts --resume          # carry over previously PASSed model-consuming items (skip re-POST)
+ *   npx tsx scripts/dev-e2e-accept.ts --resume-from=logs/accept-<ts>/accept-report.json
  *
  * Honesty (子任务书 12: 不得将模拟结果写成实机通过):
  *   - Device-dependent items PASS only when the REAL phone returns a terminal
@@ -17,6 +19,10 @@
  *     empty completion) are detected and retried with a long cooldown; a scene
  *     still not completed after retry is recorded PENDING DEVICE TEST (honest),
  *     never FAIL, and never crashes the run. The report always writes.
+ *   - --resume: model-consuming items already PASS in the previous report (range 1 PONG probe,
+ *     range 8 plan, range 11 trace run, scenes A/B/E) are carried over as PASS (evidence
+ *     labeled "resumed ...", zero model POST for them); every non-PASS item is re-executed.
+ *     Deterministic ranges 2/3/5/6/7/9/10/13/14 always run fresh.
  *   - Writes a self-contained report (JSON + Markdown) + archived trace/audit
  *     evidence under logs/accept-<ts>/ and exits:
  *         0 = every executable item PASS
@@ -54,6 +60,8 @@ interface Args {
   uitreeNodes: number;
   approve: boolean;
   skipEngine: boolean;
+  resume: boolean;
+  resumeFrom?: string;
   maxSteps: number;
   taskAText: string;
   taskBText: string;
@@ -81,6 +89,8 @@ function parseArgs(): Args {
     toolTimeoutMs: Number(get("--tool-timeout", String(Number(get("--task-timeout", "30000")) + 5000))),
     uitreeNodes: Number(get("--uitree", "200")),
     approve: a.includes("--approve"),
+    resume: a.includes("--resume"),
+    resumeFrom: get("--resume-from") || undefined,
     skipEngine: a.includes("--skip-engine"),
     maxSteps: Number(get("--max-steps", "12")),
     taskAText: get("--task-a", SCENE_DEFAULT),
@@ -144,6 +154,59 @@ export async function main(): Promise<void> {
     evidence: `device "${deviceId}" not online; live check not executed (not faked)`,
   });
 
+  // ===== --resume: carry over previously PASSed model-consuming items ======
+  // Honesty: only items recorded PASS in the previous report are carried over,
+  // and their evidence says "resumed ..." (no re-run, no re-POST). Every FAIL /
+  // PENDING / BLOCKED / NOT RUN item is re-executed normally. Carryable items are
+  // exactly the model-consuming ones: range 1 (PONG probe), range 8 (plan), range 11
+  // (engine trace run), scenes A/B/E. Deterministic ranges send no model POST and
+  // always run fresh.
+  let resumeInfo: { file: string; generatedAt: string; items: Map<string, { status: string; evidence: string }> } | null = null;
+  if (args.resume || args.resumeFrom) {
+    let file = args.resumeFrom ?? "";
+    if (!file) {
+      const candidates = fs.existsSync(config.logDir)
+        ? fs.readdirSync(config.logDir, { withFileTypes: true })
+            .filter((d) => d.isDirectory() && /^accept-/.test(d.name))
+            .map((d) => path.join(config.logDir, d.name, "accept-report.json"))
+            .filter((f) => fs.existsSync(f))
+        : [];
+      candidates.sort();
+      file = candidates.length ? candidates[candidates.length - 1] : "";
+    }
+    if (file) {
+      try {
+        const prev = JSON.parse(fs.readFileSync(file, "utf8")) as { generatedAt?: string; items?: Array<{ id?: string; status?: string; evidence?: string }> };
+        resumeInfo = {
+          file,
+          generatedAt: prev.generatedAt ?? "unknown",
+          items: new Map(
+            (prev.items ?? []).filter((i) => typeof i?.id === "string").map((i) => [i.id as string, { status: i.status ?? "", evidence: i.evidence ?? "" }]),
+          ),
+        };
+        console.log(`[accept] resume mode: carrying over PASS items from ${path.relative(process.cwd(), file)} (generatedAt ${resumeInfo.generatedAt})`);
+      } catch (e) {
+        console.log(`[accept] resume mode: could not read ${file} (${String(e instanceof Error ? e.message : e).slice(0, 100)}); running everything fresh`);
+      }
+    } else {
+      console.log("[accept] resume mode: no previous accept report found under logs/; running everything fresh");
+    }
+  }
+  const resumed: string[] = [];
+  const resumePass = (id: string, name: string, deviceDependent: boolean): boolean => {
+    if (!resumeInfo) return false;
+    const p = resumeInfo.items.get(id);
+    if (!p || p.status !== "PASS") return false;
+    resumed.push(id);
+    add({
+      id, name,
+      status: "PASS",
+      deviceDependent,
+      evidence: `resumed: PASS in ${path.relative(process.cwd(), resumeInfo.file)} (generatedAt ${resumeInfo.generatedAt}); not re-executed this run (no model POST sent for this item)`,
+    });
+    return true;
+  };
+
   console.log(`\n[accept] device=${deviceId} bridge=${config.bridgeHost}:${bridge.boundPort()} model=${model.providerId}/${model.modelId} configured=${modelConfigured}`);
 
   // ===== 4 手机通信（等待设备上线）=====================================
@@ -181,24 +244,29 @@ export async function main(): Promise<void> {
     logger,
   });
 
-  // ===== 1 模型连接（PONG 探针；429/空补全重试） ========================
-  if (!modelConfigured) {
+  // ===== 1 模型连接（单次 PONG 连通性检查，经共享限速器） =============
+  // Subtask 12 hardening ②: a SINGLE connectivity check (not a 3-shot burst).
+  // Actual model-driven work is already covered by ranges 2/8/11 + scenes A/B/E,
+  // so an extra retry loop here only adds free-tier request density.
+  if (resumePass("1", "Agent 模型连接", false)) {
+    // range 1 carried over from previous PASS report - no PONG probe this run
+  } else if (!modelConfigured) {
     add({ id: "1", name: "Agent 模型连接", status: "BLOCKED", deviceDependent: false, evidence: "no model API key configured (set AGNES_API_KEY / MA_MODEL_API_KEY + MA_MODEL_BASE_URL)" });
   } else {
     let pong = "";
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      try {
-        const r = await model.models.completeSimple(model.model, {
-          systemPrompt: "Reply exactly: PONG",
-          messages: [{ role: "user", content: "ping" }],
-        });
-        pong = (r.content ?? []).map((c) => (c.type === "text" ? c.text : "")).join("").trim();
-        if (pong.length > 0) break;
-      } catch (e) {
-        pong = "";
-        console.log(`    [retry] model connect probe failed (${String(e).slice(0, 80)}); waiting ${isRateLimitError(e) ? 30000 : 3000}ms ...`);
-      }
-      if (attempt < 2) await sleep(isRateLimitError(new Error(pong)) ? 30000 : 3000);
+    try {
+      await model.paceBefore?.();
+      const r = await model.models.completeSimple(model.model, {
+        systemPrompt: "Reply exactly: PONG",
+        messages: [{ role: "user", content: "ping" }],
+      });
+      pong = (r.content ?? []).map((c) => (c.type === "text" ? c.text : "")).join("").trim();
+      if (pong.length > 0) model.noteHealthy?.();
+      else model.noteRateLimited?.(); // empty = swallowed 429
+    } catch (e) {
+      pong = "";
+      model.noteRateLimited?.();
+      console.log(`    [range 1] model connect probe error (${String(e).slice(0, 80)})`);
     }
     const ok = /PONG/i.test(pong);
     add({
@@ -206,8 +274,8 @@ export async function main(): Promise<void> {
       status: ok ? "PASS" : "PENDING DEVICE TEST",
       deviceDependent: false,
       evidence: ok
-        ? `model ${model.providerId}/${model.modelId} replied "${pong.slice(0, 40)}"`
-        : `model endpoint returned empty/failed after 3 probes (429 rate-limit window; transient, not a code defect): "${pong.slice(0, 60)}"`,
+        ? `model ${model.providerId}/${model.modelId} replied "${pong.slice(0, 40)}" (single probe; density managed by shared limiter)`
+        : `model endpoint returned empty/failed on a single probe (429 rate-limit window; transient, not a code defect) — actual model use is covered by ranges 2/8/11 + scenes; rerun when the endpoint is healthy`,
     });
   }
 
@@ -314,7 +382,9 @@ export async function main(): Promise<void> {
     }
     throw lastErr;
   };
-  if (!args.skipEngine && modelConfigured) {
+  if (resumePass("8", "多步骤任务规划", false)) {
+    // range 8 carried over - no planning call this run
+  } else if (!args.skipEngine && modelConfigured) {
     try {
       const plan = await planWithRetry(args.taskBText);
       add({
@@ -377,7 +447,9 @@ export async function main(): Promise<void> {
   }
 
   // ===== 11 日志追踪（真机运行 + 脱敏核验；429/空补全 -> PENDING） ====
-  if (!args.skipEngine && modelConfigured && live()) {
+  if (resumePass("11", "日志追踪", false)) {
+    // range 11 carried over - no engine trace run this run
+  } else if (!args.skipEngine && modelConfigured && live()) {
     try {
       const trace = new TaskTrace({ traceDir: config.traceDir, secrets: [config.accessToken, keySecret].filter((x) => !!x) });
       const engine = new TaskEngine({ model, mcpTools: mcp, planner, systemPromptOptions: { deviceLabel: deviceId }, logger, trace });
@@ -556,6 +628,7 @@ export async function main(): Promise<void> {
 
   const scene = async (id: string, label: string, text: string, opts: SceneOpts): Promise<void> => {
     if (!args.scenes.includes(id.toLowerCase())) return;
+    if (resumePass(id, label, true)) return; // previously PASSed scene: carried over, no engine run / model POST this run
     if (args.skipEngine || !modelConfigured) {
       add({ id, name: label, status: args.skipEngine ? "NOT RUN" : "BLOCKED", deviceDependent: true, evidence: args.skipEngine ? "skipped (--skip-engine)" : "model not configured" });
       return;
@@ -583,6 +656,7 @@ export async function main(): Promise<void> {
   const passed = items.filter((i) => i.status === "PASS").length;
   const failed = items.filter((i) => i.status === "FAIL").length;
   const pending = items.filter((i) => i.status === "PENDING DEVICE TEST").length;
+  const resumedCount = resumed.length;
   const exitCode = failed > 0 ? 1 : pending > 0 ? 2 : 0;
 
   const runDir = path.join(config.logDir, "accept-" + new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19));
@@ -608,7 +682,8 @@ export async function main(): Promise<void> {
     deviceOnline,
     model: { provider: model.providerId, id: model.modelId, configured: modelConfigured },
     exitCode,
-    counts: { pass: passed, fail: failed, pendingDeviceTest: pending, total: items.length },
+    counts: { pass: passed, fail: failed, pendingDeviceTest: pending, total: items.length, resumed: resumedCount },
+    resumedFrom: resumeInfo ? { file: path.relative(process.cwd(), resumeInfo.file), generatedAt: resumeInfo.generatedAt, carriedOverIds: resumed } : null,
     items: items.map((i) => ({
       id: i.id, name: i.name, status: i.status, deviceDependent: i.deviceDependent, evidence: i.evidence,
       ...(i.taskId ? { taskId: i.taskId } : {}),
@@ -625,6 +700,7 @@ export async function main(): Promise<void> {
     `- 生成时间：${report.generatedAt}`,
     `- 设备：${deviceId}（在线=${deviceOnline ? "是" : "否"}）  模型：${model.providerId}/${model.modelId}（configured=${modelConfigured}）`,
     `- 汇总：PASS ${passed} / FAIL ${failed} / PENDING DEVICE TEST ${pending}（共 ${items.length}）  退出码 ${exitCode}`,
+    `- resume：${resumeInfo ? path.relative(process.cwd(), resumeInfo.file) + "（携带 PASS 项：" + (resumed.join(", ") || "无") + "）" : "off"}`,
     "",
     "| 编号 | 项目 | 状态 | 证据 |",
     "|------|------|------|------|",
@@ -639,6 +715,7 @@ export async function main(): Promise<void> {
   fs.writeFileSync(mdPath, md.join("\n"));
 
   console.log(`\n--- 汇总：PASS ${passed} / FAIL ${failed} / PENDING ${pending}（共 ${items.length}）  退出码 ${exitCode} ---`);
+  if (resumeInfo) console.log(`resume：${path.relative(process.cwd(), resumeInfo.file)} 携带 ${resumed.length} 项 PASS（${resumed.join(", ") || "无"}）`);
   console.log(`报告：${mdPath}`);
   console.log(`JSON：${jsonPath}`);
   console.log(`证据归档：${runDir}`);

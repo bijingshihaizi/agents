@@ -34,7 +34,8 @@
     "trace:faults": "tsx scripts/dev-trace-faults.ts",
     "security:demo": "tsx scripts/dev-security.ts",
     "test:security": "vitest run tests/security-tokens.test.ts tests/security-device-identity.test.ts tests/security-param-validation.test.ts tests/security-high-risk.test.ts tests/security-audit.test.ts tests/security-authorization.test.ts tests/security-cancel.test.ts tests/security-engine.test.ts tests/security-bridge.test.ts",
-    "accept:e2e": "tsx scripts/dev-e2e-accept.ts"
+    "accept:e2e": "tsx scripts/dev-e2e-accept.ts",
+    "accept:e2e:resume": "tsx scripts/dev-e2e-accept.ts --resume"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "1.10.0",
