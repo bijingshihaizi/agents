@@ -19,7 +19,6 @@
  */
 import type { ModelRuntime } from "./model.js";
 import type { Logger } from "../logger/index.js";
-import { sleepMs } from "./rate-limit.js";
 
 /** Static, version-safe risk classification for the ten phone tools. */
 export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
@@ -226,7 +225,8 @@ export class TaskPlanner {
       // (bounded); a non-429 empty reply still surfaces as a clear error.
       this.model.noteRateLimited?.();
       this.logger?.warn("planner model call returned empty; backing off", { attempt: attempt + 1 });
-      if (attempt < retries) await sleepMs(2000);
+      // No separate local sleep: the next loop iteration paces via paceBefore(),
+      // which honors the limiter backoff just grown above (+ the minimum gap).
     }
     return text; // empty -> parseJsonLoose will throw the clear planner error
   }

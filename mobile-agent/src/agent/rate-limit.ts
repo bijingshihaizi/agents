@@ -59,8 +59,11 @@ export class ModelRateLimiter {
    * capped at 5min — instead of hammering the free tier and getting more 429s.
    */
   notifyRateLimited(): void {
-    this.backoffMs = Math.min(Math.max(this.backoffMs, 30_000) * 2, 300_000);
-    if (this.backoffMs === 30_000) this.backoffMs = 30_000; // first signal: 30s, not 60s
+    // Ladder 30s -> 60s -> 120s -> 240s (cap 5min): the FIRST signal starts at 30s,
+    // each subsequent signal doubles the pending backoff. This is the client-side
+    // fallback for "no Retry-After header" (proxy swallows the 429 into an empty body).
+    const stepped = this.backoffMs === 0 ? 30_000 : this.backoffMs * 2;
+    this.backoffMs = Math.min(stepped, 300_000);
   }
 
   /** A call succeeded — drop the backoff so normal pacing resumes. */

@@ -49,6 +49,19 @@ describe("ModelRateLimiter", () => {
     expect(lim.pendingBackoffMs).toBe(0);
   });
 
+  it("first rate-limit signal starts at 30s (not 60s), then doubles", () => {
+    const lim = new ModelRateLimiter(0);
+    lim.notifyRateLimited();
+    expect(lim.pendingBackoffMs).toBe(30_000); // was 60_000 before the fix
+    lim.notifyRateLimited();
+    expect(lim.pendingBackoffMs).toBe(60_000);
+    lim.notifyRateLimited();
+    expect(lim.pendingBackoffMs).toBe(120_000);
+    lim.notifyRateLimited();
+    expect(lim.pendingBackoffMs).toBe(240_000);
+    lim.clearRateLimited();
+    expect(lim.pendingBackoffMs).toBe(0); // success resets to normal pacing
+  });
   it("the backoff ladder is capped (does not grow without bound)", () => {
     const lim = new ModelRateLimiter(0);
     for (let i = 0; i < 20; i += 1) lim.notifyRateLimited();

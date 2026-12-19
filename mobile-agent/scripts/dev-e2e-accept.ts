@@ -373,8 +373,17 @@ export async function main(): Promise<void> {
       } catch (e) {
         lastErr = e;
         if (i === 0 && isTransientModelError(e)) {
-          console.log(`    [retry] transient planner error ("${String(e).slice(0, 80)}"); waiting ${isRateLimitError(e) ? 30000 : 2000}ms ...`);
-          await sleep(isRateLimitError(e) ? 30000 : 2000);
+          if (isRateLimitError(e)) {
+            // 429/empty completion: grow the SHARED limiter's exponential backoff
+            // (30s->60s->120s->240s, cap 5min). The re-invoked planner.plan() paces
+            // itself via paceBefore(), honoring that backoff + the minimum gap. No
+            // competing fixed sleep here (that was the 'fixed 30s, then re-hammer').
+            model.noteRateLimited?.();
+            console.log("    [retry] transient rate-limit in planner; shared limiter backoff governs the next call (no extra sleep)");
+          } else {
+            console.log(`    [retry] transient planner error ("${String(e).slice(0, 80)}"); waiting 2000ms ...`);
+            await sleep(2000);
+          }
           continue;
         }
         break;
@@ -594,8 +603,15 @@ export async function main(): Promise<void> {
     } catch (e) {
       await engine.close();
       if (isTransientModelError(e)) {
-        console.log(`    [retry] transient model error in scene run${isRateLimitError(e) ? " (429/rate-limit, waiting 30s)" : ""}; retrying in ${isRateLimitError(e) ? 30000 : 2000}ms ...`);
-        await sleep(isRateLimitError(e) ? 30000 : 2000);
+        if (isRateLimitError(e)) {
+          // 429/empty completion: grow the SHARED limiter backoff; the retry below
+          // paces itself via paceBefore(). No competing fixed 30s sleep.
+          model.noteRateLimited?.();
+          console.log("    [retry] transient rate-limit in scene run; shared limiter backoff governs the retry (no extra sleep)");
+        } else {
+          console.log("    [retry] transient model error in scene run; retrying in 2000ms ...");
+          await sleep(2000);
+        }
         const trace2 = new TaskTrace({ traceDir: config.traceDir, secrets: [config.accessToken, keySecret].filter((x) => !!x) });
         const engine2 = new TaskEngine({ model, mcpTools: mcp, planner, systemPromptOptions: { deviceLabel: deviceId }, logger, skillStore, skillLimit: 3, trace: trace2 });
         try {

@@ -55,7 +55,8 @@ export interface MobileAgentConfig {
   /**
    * Minimum gap (ms) between two model API calls (shared rate-limiter in model.ts).
    * Keeps request density inside a free-tier sliding window (Agnes 429 mitigation).
-   * 0 disables pacing. Default 3000. Configurable via MA_MODEL_MIN_CALL_GAP_MS.
+   * 0 disables pacing. Default 7000 (~8.6 RPM, headroom under the ~10 RPM free-tier limit).
+   * Configurable via MA_MODEL_MIN_CALL_GAP_MS (e.g. 8000 for ~7.5 RPM).
    */
   modelMinCallGapMs: number;
 }
@@ -120,7 +121,7 @@ export function loadConfig(env: Record<string, string> = loadDotEnv()): MobileAg
     taskMaxTimeMs: Number.parseInt(resolve("MA_TASK_MAX_TIME_MS", env, "600000") as string, 10),
     auditDir: resolve("MA_AUDIT_DIR", env, path.join(projectRoot, "logs", "audit")) as string,
     authTtlMs: Number.parseInt(resolve("MA_AUTH_TTL_MS", env, "600000") as string, 10),
-    modelMinCallGapMs: Number.parseInt(resolve("MA_MODEL_MIN_CALL_GAP_MS", env, "3000") as string, 10),
+    modelMinCallGapMs: Number.parseInt(resolve("MA_MODEL_MIN_CALL_GAP_MS", env, "7000") as string, 10),
   };
 }
 
