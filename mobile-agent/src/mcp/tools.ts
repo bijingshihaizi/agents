@@ -98,7 +98,9 @@ export function registerPhoneTools(
       title: "Get the accessibility UI tree",
       description:
         "Dump the on-screen accessibility control tree (class/text/bounds per node) so the " +
-        "agent can locate elements. Bounded by maxNodes; truncation is reported explicitly. Read-only.",
+        "agent can locate elements. Bounded by maxNodes; truncation is reported explicitly. Read-only. " +
+        "Keep maxNodes small (<=300) for dense/foreign-UI apps: the result must round-trip under the " +
+        "64KiB bridge limit; the phone trims and reports byte_budget truncation when exceeded.",
       inputSchema: {
         maxNodes: z.number().int().min(1).max(3000).optional()
           .describe("Maximum number of UI nodes to return (default 800, hard cap 3000)."),

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * tests/phone-actions.test.ts — 子任务 03 代码侧测试。
  *
  * 说明：phone-runtime/{actions,dispatcher}.js 是 Auto.js 6（CommonJS）脚本。
@@ -305,6 +305,34 @@ describe("ui tree", () => {
     expect(r.success).toBe(false);
     expect(r.error).toContain("ui_tree_unavailable");
   });
+
+  it("get_ui_tree trims node payload to the byte budget and reports truncation (dd8329bf regression)", () => {
+    install({ autoRoot: true });
+    const auto = (globalThis as Record<string, unknown>).auto as Record<string, unknown>;
+    const many = Array.from({ length: 1500 }, (_, i) => ({
+      getClassName: () => "android.widget.TextView",
+      getText: () => "nodetext" + i + "-padding".repeat(2),
+      getBounds: () => ({ left: 0, top: i, right: 1080, bottom: i + 100 }),
+      getPackageName: () => "com.test.app",
+      getChildren: () => [] as unknown[],
+    }));
+    auto.root = {
+      getClassName: () => "android.view.ViewRootImpl",
+      getPackageName: () => "com.test.app",
+      getBounds: () => ({ left: 0, top: 0, right: 1080, bottom: 2340 }),
+      getChildren: () => many,
+    };
+    const r = run("get_ui_tree", { maxNodes: 3000 });
+    expect(r.success).toBe(true);
+    const d = r.data as { nodeCount: number; truncated: boolean; truncatedReason: string | null; nodes: unknown[] };
+    expect(d.truncated).toBe(true);
+    expect(String(d.truncatedReason)).toContain("byte_budget(");
+    // serialized nodes must fit well under the 64KiB round-trip ceiling (48KB budget + headroom)
+    expect(JSON.stringify(d.nodes).length).toBeLessThanOrEqual(48000 + 1024);
+    // root node is always kept
+    expect((d.nodes[0] as { class?: string }).class).toBeTruthy();
+  });
+
 });
 
 describe("coordinates and clicks", () => {
@@ -477,6 +505,24 @@ describe("swipe / input / back / launch / wait", () => {
     expect(d.method).toBe("launchApp()");
     expect(d.foregroundVerified).toBe(true);
     expect(h.launch).toEqual(["com.example.app"]);
+  });
+
+  it("launch_app by name carries an explicit unverifiable warning (no fabricated success)", () => {
+    install({ launchApp: true });
+    const r = run("launch_app", { name: "快手极速版" });
+    expect(r.success).toBe(true);
+    const d = r.data as Record<string, unknown>;
+    expect(d.foregroundVerified).toBeNull();
+    expect(String(d.warning ?? "")).toContain("launch by name cannot be verified");
+    expect(String(d.warning)).toContain("Do NOT retry the same name repeatedly");
+  });
+
+  it("launch_app by package carries no unverifiable warning", () => {
+    install({ launchApp: true });
+    const r = run("launch_app", { package: "com.example.app" });
+    expect(r.success).toBe(true);
+    const d = r.data as Record<string, unknown>;
+    expect(d.warning).toBeNull();
   });
 
   it("launch_app fails clearly when no launch API exists", () => {

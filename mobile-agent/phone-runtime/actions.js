@@ -1,4 +1,4 @@
-﻿/**
+/**
  * phone-runtime/actions.js — Auto.js 6 手机执行器动作实现（子任务 03）。
  *
  * 12 个标准动作，统一返回 { success, action, data, error }：
@@ -416,6 +416,11 @@ function walkTree(rootNode, limit, deadlineMs, out) {
   }
 }
 
+/** 结果字节预算：PC 端 /api/tasks/:id/result 请求体上限 64KiB。800 节点结果可达 ~88KB，
+ *  回传 413 会反复失败（2026-12-19 dd8329bf：手机 result POST 反复失败，连续失败拖垮
+ *  bridge 轮询循环导致掉线）。超预算时从尾部裁节点并如实标注 truncated。 */
+var UI_TREE_NODE_BUDGET_BYTES = 48000;
+
 function actionGetUiTree(params, deadlineMs) {
   var action = "get_ui_tree";
   if (params !== null && typeof params !== "object") params = {};
@@ -497,6 +502,29 @@ function actionGetUiTree(params, deadlineMs) {
       }
     }
   }
+  // 字节预算裁剪：防止节点数组让结果 JSON 超过 PC 端 64KiB 回传上限（dd8329bf 教训）。
+  var nodeBudget = UI_TREE_NODE_BUDGET_BYTES;
+  var nodesBeforeBudget = result.nodes.length;
+  if (nodesBeforeBudget > 2) {
+    var probeLen = function (n) { return JSON.stringify(result.nodes.slice(0, n)).length; };
+    if (probeLen(2) > nodeBudget) {
+      result.nodes = [result.nodes[0]];
+      result.truncated = true;
+      result.truncatedReason = "byte_budget(" + nodeBudget + "B): even 2 nodes exceed; kept root only";
+    } else {
+      var loB = 2, hiB = nodesBeforeBudget, bestB = 2;
+      while (loB <= hiB) {
+        var midB = Math.floor((loB + hiB) / 2);
+        if (probeLen(midB) <= nodeBudget) { bestB = midB; loB = midB + 1; } else { hiB = midB - 1; }
+      }
+      if (bestB < nodesBeforeBudget) {
+        result.nodes.length = bestB;
+        result.truncated = true;
+        result.truncatedReason = "byte_budget(" + nodeBudget + "B): kept " + bestB + " of " + nodesBeforeBudget + " nodes; re-request with a smaller maxNodes for the remaining tail";
+      }
+    }
+  }
+  result.nodeCount = result.nodes.length;
   result.screenSize = getScreenSize();
   return { success: true, action: action, data: result, error: null };
 }
@@ -964,12 +992,19 @@ function actionLaunchApp(params, deadlineMs) {
       fg = null;
     }
   }
+  // 按 name 启动（无 package）时本机无法校验前台：如实标注 warning，避免「假成功」
+  // 误导上层 Agent（VERIFY#17 教训：launchApp(name) 未命中应用时静默不打开也不报错）。
+  var launchWarning = null;
+  if (pkg === null) {
+    launchWarning = "launch by name cannot be verified on this build: launchApp(name) silently does nothing when the name matches no installed app, and foreground checking requires a package. If the screen did not change, the launch FAILED — verify with get_ui_tree (root package) or get_app_state and fall back to launching by package or by clicking the desktop icon. Do NOT retry the same name repeatedly.";
+  }
   return {
     success: true, action: action,
     data: {
       target: target, method: launchedWith,
       foregroundVerified: fg ? Boolean(fg.matched !== false) : null,
-      foreground: fg
+      foreground: fg,
+      warning: launchWarning
     },
     error: null
   };

@@ -440,8 +440,11 @@ function handleTask(task, delivery) {
       logTag("info", "cached result re-sent", { taskId: taskId, duplicate: rp ? rp.duplicate : null, status: rr.status });
       return true;
     }
-    logTag("error", "cached result re-send failed; will retry on next delivery", { taskId: taskId, status: rr.status });
-    return false;
+    // 已执行且结果已缓存的重发失败：副作用已发生、结果安全，不因回传失败累计"连续失败"
+    // 而停掉轮询循环（dd8329bf 教训：大结果回传 413 → 5 次循环退出 → 手机掉线）。
+    // 本次算成功，等待下次投递/网络恢复再重发。
+    logTag("warn", "cached result re-send failed; side effect applied + result cached, staying online; will retry on next delivery", { taskId: taskId, status: rr.status });
+    return true;
   }
 
   // 软取消：PC 通过重投递把 cancelRequested 带给手机 -> 停止执行本轮动作。
@@ -469,8 +472,11 @@ function handleTask(task, delivery) {
     return true;
   }
   // 回传失败：不回滚“已执行”事实；已缓存，重投递时会重发缓存结果。PC 端按超时处理。
-  logTag("error", "task result post failed; cached for retry on reconnect", { taskId: outcome.taskId, status: res.status });
-  return false;
+  // 回传失败：副作用已发生且结果已缓存（上方 cacheSet + saveCacheToDisk）。不因回传失败累计
+  // "连续失败"而停轮询（dd8329bf 教训：大结果回传 413 → 循环退出 → 手机掉线）：本次算成功，
+  // 等待下次投递/网络恢复再重发缓存结果。
+  logTag("warn", "task result post failed; side effect applied + result cached, staying online; will re-send cached result on next delivery", { taskId: outcome.taskId, status: res.status });
+  return true;
 }
 
 function mainLoop() {
